@@ -4,6 +4,7 @@ import Charts
 
 struct HomeView: View {
     @Environment(\.modelContext) private var modelContext
+    @Environment(\.scenePhase) private var scenePhase
     @State private var coordinator = MeasurementCoordinator()
     @State private var selectedMode: TestMode = .quick
 
@@ -33,7 +34,9 @@ struct HomeView: View {
                                     Text("量測可信度：\(confidence.state.rawValue) (\(Int(confidence.score)))")
                                 }
                             }
-                            Button("取消測試", role: .destructive) { coordinator.cancel() }.buttonStyle(.bordered)
+                            Button(coordinator.stage == .cancelled ? "取消中…" : "取消測試", role: .destructive) { coordinator.cancel() }
+                                .disabled(coordinator.stage == .cancelled)
+                                .buttonStyle(.bordered)
                         } else {
                             Button("開始測試") { coordinator.start(mode: selectedMode, context: modelContext, provider: LiveMeasurementProvider()) }
                                 .buttonStyle(.borderedProminent)
@@ -53,6 +56,9 @@ struct HomeView: View {
                 .navigationDestination(for: UUID.self) { id in HistoryDetailView(id: id) }
             }.tabItem { Label("測試", systemImage: "speedometer") }
             HistoryView().tabItem { Label("歷史", systemImage: "clock.arrow.circlepath") }
+        }
+        .onChange(of: scenePhase) { _, value in
+            if value == .background && coordinator.isRunning { coordinator.cancel() }
         }
     }
 }

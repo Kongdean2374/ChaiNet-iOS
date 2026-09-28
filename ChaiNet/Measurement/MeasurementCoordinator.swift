@@ -40,11 +40,24 @@ final class MeasurementCoordinator {
                 try context.insertAndSave(completed)
                 result = completed
                 stage = .completed
-            } catch is CancellationError {
-                stage = .cancelled
             } catch {
-                errorMessage = error.localizedDescription
-                stage = .failed
+                if Task.isCancelled || error is CancellationError {
+                    let partial = SessionResult(startedAt: startedAt ?? Date(), mode: mode, status: .cancelled,
+                                                isSimulated: provider is MockMeasurementProvider, configuration: policy,
+                                                estimate: estimate, actualDuration: elapsed, actualBytes: currentBytes,
+                                                context: NetworkSnapshot(capturedAt: startedAt ?? Date(), interface: nil,
+                                                                         expensive: nil, constrained: nil, publicIPv4: nil,
+                                                                         publicIPv6: nil, ssid: nil), selectedServer: nil,
+                                                latencySamples: latencySamples, downloadSamples: downloadSamples,
+                                                uploadSamples: uploadSamples, networkEvents: [],
+                                                downloadReliability: nil, uploadReliability: nil)
+                    do { try context.insertAndSave(partial); result = partial }
+                    catch { errorMessage = "已取消，但儲存部分資料失敗：\(error.localizedDescription)" }
+                    stage = .cancelled
+                } else {
+                    errorMessage = error.localizedDescription
+                    stage = .failed
+                }
             }
             task = nil
         }
@@ -52,7 +65,6 @@ final class MeasurementCoordinator {
 
     func cancel() {
         task?.cancel()
-        task = nil
         stage = .cancelled
     }
 

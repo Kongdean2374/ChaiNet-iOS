@@ -11,7 +11,7 @@ jobs:
   build:
     runs-on: macos-26
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Install XcodeGen
         run: brew install xcodegen
       - name: Generate Xcode project
@@ -35,7 +35,7 @@ jobs:
           with open('build/build-info.json', 'w') as f:
               json.dump({'commitSHA': os.environ['GITHUB_SHA'], 'buildNumber': os.environ['GITHUB_RUN_NUMBER'], 'version': '0.1.0', 'buildDate': datetime.datetime.now(datetime.timezone.utc).isoformat(), 'configuration': 'Release'}, f, indent=2)
           PY
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: ChaiNet-unsigned-${{ github.run_number }}
           path: |
