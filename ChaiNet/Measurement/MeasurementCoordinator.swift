@@ -7,6 +7,8 @@ import Observation
 final class MeasurementCoordinator {
     private(set) var stage: MeasurementStage = .idle
     private(set) var latencySamples: [LatencySample] = []
+    private(set) var downloadLoadedLatencySamples: [LatencySample] = []
+    private(set) var uploadLoadedLatencySamples: [LatencySample] = []
     private(set) var downloadSamples: [ThroughputSample] = []
     private(set) var uploadSamples: [ThroughputSample] = []
     private(set) var assessment: ReliabilityAssessment?
@@ -24,6 +26,8 @@ final class MeasurementCoordinator {
         result = nil
         errorMessage = nil
         latencySamples = []
+        downloadLoadedLatencySamples = []
+        uploadLoadedLatencySamples = []
         downloadSamples = []
         uploadSamples = []
         assessment = nil
@@ -48,8 +52,11 @@ final class MeasurementCoordinator {
                                                 context: NetworkSnapshot(capturedAt: startedAt ?? Date(), interface: nil,
                                                                          expensive: nil, constrained: nil, publicIPv4: nil,
                                                                          publicIPv6: nil, ssid: nil), selectedServer: nil,
-                                                latencySamples: latencySamples, downloadSamples: downloadSamples,
-                                                uploadSamples: uploadSamples, networkEvents: [],
+                                                latencySamples: latencySamples,
+                                                downloadLoadedLatencySamples: downloadLoadedLatencySamples,
+                                                uploadLoadedLatencySamples: uploadLoadedLatencySamples,
+                                                downloadSamples: downloadSamples, uploadSamples: uploadSamples,
+                                                networkEvents: [],
                                                 downloadReliability: nil, uploadReliability: nil)
                     do { try context.insertAndSave(partial); result = partial }
                     catch { errorMessage = "已取消，但儲存部分資料失敗：\(error.localizedDescription)" }
@@ -74,6 +81,9 @@ final class MeasurementCoordinator {
         switch event {
         case .stage(let value): stage = value
         case .latency(let value): latencySamples.append(value)
+        case .loadedLatency(let direction, let value):
+            if direction == .download { downloadLoadedLatencySamples.append(value) }
+            else if direction == .upload { uploadLoadedLatencySamples.append(value) }
         case .throughput(let direction, let value, let reliability):
             if direction == .download { downloadSamples.append(value) }
             else if direction == .upload { uploadSamples.append(value) }

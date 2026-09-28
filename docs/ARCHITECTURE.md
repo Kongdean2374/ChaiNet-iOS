@@ -4,7 +4,7 @@ The workspace started empty; there was no existing iOS project or repository to 
 
 ## State machine
 
-`idle → discovery → latency → download → upload → analysis → completed`; cancellation and errors lead to `cancelled` or `failed`. The current implementation does not yet have loaded latency, DNS diagnostics, or path transition capture, so it must not classify bufferbloat or IP packet loss.
+`idle → discovery → latency → download → upload → analysis → completed`; cancellation and errors lead to `cancelled` or `failed`. HTTP latency probes run concurrently during each throughput stage. DNS diagnostics and path transition capture remain unavailable, so it must not classify IP packet loss. Loaded HTTP latency deltas are evidence of congestion only for the tested server path.
 
 ## Algorithms
 

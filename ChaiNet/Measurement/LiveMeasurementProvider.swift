@@ -25,6 +25,7 @@ final class LiveMeasurementProvider: MeasurementProviding {
         onEvent(.stage(.discovery))
         let servers = try await ServerDiscoveryEngine().discover(using: session)
         guard let server = servers.first else { throw MeasurementError.noServer }
+        if mode == .multiServer && servers.count < 2 { throw MeasurementError.multiServerUnavailable }
         let context = await NetworkContextEngine().snapshot()
         guard context.interface != nil else { throw MeasurementError.offline }
         onEvent(.stage(.latency))
@@ -33,7 +34,7 @@ final class LiveMeasurementProvider: MeasurementProviding {
             try Task.checkCancellation()
             let begin = Date()
             do {
-                var request = URLRequest(url: server.pingEndpoint!)
+                var request = URLRequest(url: Self.uncached(server.pingEndpoint!))
                 request.cachePolicy = .reloadIgnoringLocalCacheData
                 let (_, response) = try await session.data(for: request)
                 guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw MeasurementError.invalidResponse }
@@ -129,7 +130,7 @@ final class LiveMeasurementProvider: MeasurementProviding {
             if samples.count.isMultiple(of: 2), let ping = server.pingEndpoint {
                 let probe = Task { @MainActor [weak self] in
                     let begin = Date()
-                    var request = URLRequest(url: ping)
+                    var request = URLRequest(url: Self.uncached(ping))
                     request.cachePolicy = .reloadIgnoringLocalCacheData
                     let measured: Double?
                     do {
@@ -140,6 +141,7 @@ final class LiveMeasurementProvider: MeasurementProviding {
                     let value = LatencySample(elapsed: Date().timeIntervalSince(start), milliseconds: measured)
                     if direction == .download { self.loadedDown.append(value) }
                     else { self.loadedUp.append(value) }
+                    onEvent(.loadedLatency(direction, value))
                 }
                 latencyProbes.append(probe)
             }
@@ -169,15 +171,22 @@ final class LiveMeasurementProvider: MeasurementProviding {
         // Retain the counters before removing finished tasks from the current sample window.
         // Completed tasks stay in `tasks` until the stage ends, so their byte count is included.
     }
+
+    private static func uncached(_ url: URL) -> URL {
+        guard var components = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return url }
+        components.queryItems = (components.queryItems ?? []) + [URLQueryItem(name: "t", value: UUID().uuidString)]
+        return components.url ?? url
+    }
 }
 
 enum MeasurementError: LocalizedError {
-    case offline, noServer, invalidResponse
+    case offline, noServer, invalidResponse, multiServerUnavailable
     var errorDescription: String? {
         switch self {
         case .offline: "目前沒有可用的網路連線"
         case .noServer: "找不到可用測速伺服器"
         case .invalidResponse: "伺服器傳回非預期結果"
+        case .multiServerUnavailable: "目前只有一個已驗證的測速節點，無法進行多伺服器比較"
         }
     }
 }

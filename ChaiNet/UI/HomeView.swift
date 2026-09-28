@@ -48,6 +48,15 @@ struct HomeView: View {
                         if !coordinator.uploadSamples.isEmpty {
                             ThroughputChart(title: "上傳", samples: coordinator.uploadSamples)
                         }
+                        if !coordinator.latencySamples.isEmpty {
+                            LatencyChart(title: "閒置 HTTP 延遲", samples: coordinator.latencySamples)
+                        }
+                        if !coordinator.downloadLoadedLatencySamples.isEmpty {
+                            LatencyChart(title: "下載負載延遲", samples: coordinator.downloadLoadedLatencySamples)
+                        }
+                        if !coordinator.uploadLoadedLatencySamples.isEmpty {
+                            LatencyChart(title: "上傳負載延遲", samples: coordinator.uploadLoadedLatencySamples)
+                        }
                         if let result = coordinator.result {
                             NavigationLink("查看結果", value: result.id)
                         }
@@ -88,5 +97,31 @@ struct ThroughputChart: View {
 
     private func refreshScale() {
         range = scale.update(values: samples.map(\.mbps), elapsed: samples.last?.elapsed ?? 0, startAtZero: true)
+    }
+}
+
+struct LatencyChart: View {
+    let title: String
+    let samples: [LatencySample]
+    @State private var scale = ChartScaleEngine()
+    @State private var range: ClosedRange<Double> = 0...100
+    var body: some View {
+        VStack(alignment: .leading) {
+            Text(title).font(.headline)
+            Chart(samples) { sample in
+                if let ms = sample.milliseconds {
+                    LineMark(x: .value("秒", sample.elapsed), y: .value("ms", ms))
+                }
+            }
+            .chartXScale(domain: 0...max(1, samples.last?.elapsed ?? 1))
+            .chartYScale(domain: range)
+            .frame(height: 150)
+        }
+        .onAppear { refreshScale() }
+        .onChange(of: samples.count) { _, _ in refreshScale() }
+    }
+
+    private func refreshScale() {
+        range = scale.update(values: samples.compactMap(\.milliseconds), elapsed: samples.last?.elapsed ?? 0, startAtZero: false)
     }
 }

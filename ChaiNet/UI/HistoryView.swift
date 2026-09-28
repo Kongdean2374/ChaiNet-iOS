@@ -61,6 +61,9 @@ struct HistoryDetailView: View {
                     }
                     if !result.downloadSamples.isEmpty { ThroughputChart(title: "下載", samples: result.downloadSamples) }
                     if !result.uploadSamples.isEmpty { ThroughputChart(title: "上傳", samples: result.uploadSamples) }
+                    if !result.latencySamples.isEmpty { LatencyChart(title: "閒置 HTTP 延遲", samples: result.latencySamples) }
+                    if !result.downloadLoadedLatencySamples.isEmpty { LatencyChart(title: "下載負載延遲", samples: result.downloadLoadedLatencySamples) }
+                    if !result.uploadLoadedLatencySamples.isEmpty { LatencyChart(title: "上傳負載延遲", samples: result.uploadLoadedLatencySamples) }
                     ShareLink("匯出 JSON", item: ExportEngine.file(result))
                 }.padding()
             } else { ContentUnavailableView("紀錄不存在", systemImage: "exclamationmark.circle") }
