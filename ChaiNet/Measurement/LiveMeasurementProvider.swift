@@ -9,6 +9,8 @@ final class LiveMeasurementProvider: MeasurementProviding {
     private var completedBytes: Int64 = 0
     private var failures = 0
     private var accepting = false
+    private var loadedDown: [LatencySample] = []
+    private var loadedUp: [LatencySample] = []
 
     func run(mode: TestMode, policy: TestPolicy, estimate: Estimate,
              onEvent: @escaping @MainActor (MeasurementEvent) -> Void) async throws -> SessionResult {
@@ -54,7 +56,8 @@ final class LiveMeasurementProvider: MeasurementProviding {
         let result = SessionResult(startedAt: start, mode: mode, status: .completed, isSimulated: false,
                                    configuration: policy, estimate: estimate, actualDuration: Date().timeIntervalSince(start),
                                    actualBytes: bytes, context: context, selectedServer: server,
-                                   latencySamples: latencies, downloadSamples: down, uploadSamples: up,
+                                   latencySamples: latencies, downloadLoadedLatencySamples: loadedDown,
+                                   uploadLoadedLatencySamples: loadedUp, downloadSamples: down, uploadSamples: up,
                                    networkEvents: [], downloadReliability: downReliability, uploadReliability: upReliability)
         onEvent(.finished(result))
         return result
@@ -101,6 +104,8 @@ final class LiveMeasurementProvider: MeasurementProviding {
         var previousBytes: Int64 = 0
         var elapsed = 0.0
         var previousRampMean = 0.0
+        var latencyProbes: [Task<Void, Never>] = []
+        defer { latencyProbes.forEach { $0.cancel() } }
         while true {
             try Task.checkCancellation()
             try await Task.sleep(for: .milliseconds(200))
@@ -121,6 +126,23 @@ final class LiveMeasurementProvider: MeasurementProviding {
             samples.append(sample)
             let assessment = ReliabilityEngine.assess(samples, policy: policy, rampUpComplete: elapsed >= 3, connectionFailures: failures)
             onEvent(.throughput(direction, sample, assessment))
+            if samples.count.isMultiple(of: 2), let ping = server.pingEndpoint {
+                let probe = Task { @MainActor [weak self] in
+                    let begin = Date()
+                    var request = URLRequest(url: ping)
+                    request.cachePolicy = .reloadIgnoringLocalCacheData
+                    let measured: Double?
+                    do {
+                        let (_, response) = try await session.data(for: request)
+                        measured = (response as? HTTPURLResponse)?.statusCode == 200 ? Date().timeIntervalSince(begin) * 1000 : nil
+                    } catch { measured = nil }
+                    guard !Task.isCancelled, let self else { return }
+                    let value = LatencySample(elapsed: Date().timeIntervalSince(start), milliseconds: measured)
+                    if direction == .download { self.loadedDown.append(value) }
+                    else { self.loadedUp.append(value) }
+                }
+                latencyProbes.append(probe)
+            }
             if elapsed >= 1.5 && elapsed.truncatingRemainder(dividingBy: 1.6) < 0.2 && streams < policy.maxStreams {
                 let recent = StatisticsEngine.mean(samples.suffix(8).map(\.mbps))
                 if previousRampMean == 0 || recent > previousRampMean * (1 + policy.throughputGainThreshold) {

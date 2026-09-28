@@ -44,6 +44,12 @@ struct HistoryDetailView: View {
                     Text("流量：\(formatBytes(result.actualBytes))；時間：\(Int(result.actualDuration)) 秒")
                     Text("預估：\(Int(result.estimate.minimumSeconds))～\(Int(result.estimate.maximumSeconds)) 秒")
                     Text("HTTP 延遲：\(Int(StatisticsEngine.median(result.latencySamples.compactMap(\.milliseconds)))) ms")
+                    if !result.downloadLoadedLatencySamples.isEmpty {
+                        Text("下載負載延遲：\(Int(StatisticsEngine.median(result.downloadLoadedLatencySamples.compactMap(\.milliseconds)))) ms")
+                    }
+                    if !result.uploadLoadedLatencySamples.isEmpty {
+                        Text("上傳負載延遲：\(Int(StatisticsEngine.median(result.uploadLoadedLatencySamples.compactMap(\.milliseconds)))) ms")
+                    }
                     let analysis = AnalysisEngine.analyze(result)
                     GroupBox("網路分析") {
                         VStack(alignment: .leading, spacing: 8) {

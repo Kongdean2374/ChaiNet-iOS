@@ -134,6 +134,8 @@ struct SessionResult: Codable, Identifiable, Sendable {
     var context: NetworkSnapshot
     var selectedServer: ServerDescriptor?
     var latencySamples: [LatencySample]
+    var downloadLoadedLatencySamples: [LatencySample] = []
+    var uploadLoadedLatencySamples: [LatencySample] = []
     var downloadSamples: [ThroughputSample]
     var uploadSamples: [ThroughputSample]
     var networkEvents: [NetworkEvent]
