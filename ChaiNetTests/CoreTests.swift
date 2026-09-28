@@ -12,6 +12,11 @@ final class CoreTests: XCTestCase {
         XCTAssertEqual(StatisticsEngine.rollingMean([1, 2, 3, 4], count: 2), 3.5)
         XCTAssertEqual(StatisticsEngine.rollingVariance([1, 2, 3, 4], count: 2), 0.25)
         XCTAssertEqual(StatisticsEngine.coefficientOfVariation([10, 10]), 0)
+        let samples = (0..<5).map { ThroughputSample(elapsed: Double($0) * 0.2, mbps: 100,
+                                                    bytes: 2_500_000, activeStreams: 2) }
+        let summary = StatisticsEngine.throughput(samples)
+        XCTAssertEqual(summary?.oneSecondSustainedMbps ?? 0, 100, accuracy: 0.001)
+        XCTAssertNil(summary?.threeSecondSustainedMbps)
     }
 
     func testReliabilityAndTimeLimits() {

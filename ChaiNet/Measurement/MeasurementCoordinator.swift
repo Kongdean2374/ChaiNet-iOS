@@ -62,6 +62,8 @@ final class MeasurementCoordinator {
                                                 downloadLoadedLatencySamples: downloadLoadedLatencySamples,
                                                 uploadLoadedLatencySamples: uploadLoadedLatencySamples,
                                                 downloadSamples: downloadSamples, uploadSamples: uploadSamples,
+                                                downloadStatistics: StatisticsEngine.throughput(downloadSamples),
+                                                uploadStatistics: StatisticsEngine.throughput(uploadSamples),
                                                 networkEvents: networkEvents,
                                                 downloadReliability: nil, uploadReliability: nil)
                     do { try context.insertAndSave(partial); result = partial }

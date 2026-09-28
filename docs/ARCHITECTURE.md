@@ -8,7 +8,7 @@ The workspace started empty; there was no existing iOS project or repository to 
 
 ## Algorithms
 
-For each direction, a policy supplies minimum, target and maximum time; after the minimum, sufficient stable samples can finish early. At target time, unreliable measurements extend in small steps until the hard maximum. Reliability combines sample count, post-ramp coefficient of variation, rolling trend, percentile spread and connection failures. The chart expands immediately and shrinks toward the current range gradually.
+For each direction, a policy supplies minimum, target and maximum time; after the minimum, sufficient stable samples can finish early. At target time, unreliable measurements extend in small steps until the hard maximum. Each throughput sample uses its measured wall-clock interval, not an assumed 200 ms interval. Statistics retain percentiles and sustained windows alongside all raw samples. Reliability combines sample count, post-ramp coefficient of variation, rolling trend, percentile spread and connection failures. The chart expands immediately and shrinks toward the current range gradually.
 
 Estimate uses policy plus either historical throughput, a brief non-result preflight, or broad no-history assumptions. The preflight includes connection setup, so its throughput is a rough tier, not a calibrated speed estimate. Server discovery loads up to 12 HTTPS manifest entries, probes each three times and ranks available servers. It has one built-in provider; independently hosted entries are necessary for a meaningful two-server comparison. Multi-server aggregate stress remains unavailable.
 

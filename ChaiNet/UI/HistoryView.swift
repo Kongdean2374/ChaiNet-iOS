@@ -72,6 +72,12 @@ struct HistoryDetailView: View {
                             .foregroundStyle(.orange)
                     }
                     Text("預估：\(Int(result.estimate.minimumSeconds))～\(Int(result.estimate.maximumSeconds)) 秒")
+                    if let download = result.downloadStatistics {
+                        Text("下載平均 \(Int(download.meanMbps)) Mbps，P95 \(Int(download.p95Mbps)) Mbps，連續 3 秒 \(Int(download.threeSecondSustainedMbps ?? 0)) Mbps")
+                    }
+                    if let upload = result.uploadStatistics {
+                        Text("上傳平均 \(Int(upload.meanMbps)) Mbps，P95 \(Int(upload.p95Mbps)) Mbps，連續 3 秒 \(Int(upload.threeSecondSustainedMbps ?? 0)) Mbps")
+                    }
                     if !result.serverDiscovery.isEmpty {
                         GroupBox("伺服器探測") {
                             ForEach(result.serverDiscovery, id: \.server.id) { item in

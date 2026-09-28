@@ -59,7 +59,10 @@ struct MockMeasurementProvider: MeasurementProviding {
                                    isSimulated: true, configuration: policy, estimate: estimate,
                                    actualDuration: Date().timeIntervalSince(startedAt), actualBytes: byteCount,
                                    context: context, selectedServer: nil, latencySamples: latency,
-                                   downloadSamples: download, uploadSamples: upload, networkEvents: [],
+                                   downloadSamples: download, uploadSamples: upload,
+                                   downloadStatistics: StatisticsEngine.throughput(download),
+                                   uploadStatistics: StatisticsEngine.throughput(upload),
+                                   networkEvents: [],
                                    downloadReliability: ReliabilityEngine.assess(download, policy: policy),
                                    uploadReliability: ReliabilityEngine.assess(upload, policy: policy))
         onEvent(.finished(result))

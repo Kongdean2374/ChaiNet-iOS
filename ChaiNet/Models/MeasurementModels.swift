@@ -63,6 +63,43 @@ struct ThroughputSample: Codable, Identifiable, Sendable {
     var mbps: Double
     var bytes: Int64
     var activeStreams: Int
+    var intervalSeconds: Double = 0.2
+
+    enum CodingKeys: String, CodingKey { case id, elapsed, mbps, bytes, activeStreams, intervalSeconds }
+
+    init(id: UUID = UUID(), elapsed: Double, mbps: Double, bytes: Int64,
+         activeStreams: Int, intervalSeconds: Double = 0.2) {
+        self.id = id; self.elapsed = elapsed; self.mbps = mbps
+        self.bytes = bytes; self.activeStreams = activeStreams; self.intervalSeconds = intervalSeconds
+    }
+
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        id = try values.decode(UUID.self, forKey: .id)
+        elapsed = try values.decode(Double.self, forKey: .elapsed)
+        mbps = try values.decode(Double.self, forKey: .mbps)
+        bytes = try values.decode(Int64.self, forKey: .bytes)
+        activeStreams = try values.decode(Int.self, forKey: .activeStreams)
+        intervalSeconds = try values.decodeIfPresent(Double.self, forKey: .intervalSeconds) ?? 0.2
+    }
+}
+
+struct ThroughputStatistics: Codable, Sendable {
+    var meanMbps: Double
+    var medianMbps: Double
+    var peakMbps: Double
+    var p10Mbps: Double
+    var p90Mbps: Double
+    var p95Mbps: Double
+    var oneSecondSustainedMbps: Double?
+    var threeSecondSustainedMbps: Double?
+    var fiveSecondSustainedMbps: Double?
+    var lowestOneSecondMbps: Double?
+    var transferredBytes: Int64
+    var durationSeconds: Double
+    var standardDeviationMbps: Double
+    var coefficientOfVariation: Double
+    var rampUpSeconds: Double?
 }
 
 struct LatencySample: Codable, Identifiable, Sendable {
@@ -127,6 +164,8 @@ struct ServerComparison: Codable, Sendable {
     var server: ServerDescriptor
     var downloadSamples: [ThroughputSample]
     var uploadSamples: [ThroughputSample]
+    var downloadStatistics: ThroughputStatistics?
+    var uploadStatistics: ThroughputStatistics?
     var downloadLoadedLatencySamples: [LatencySample]
     var uploadLoadedLatencySamples: [LatencySample]
     var downloadReliability: ReliabilityAssessment
@@ -167,7 +206,8 @@ struct SessionResult: Codable, Identifiable, Sendable {
     enum CodingKeys: String, CodingKey {
         case id, startedAt, mode, status, isSimulated, configuration, estimate, actualDuration, actualBytes
         case context, selectedServer, serverDiscovery, serverComparisons, latencySamples, downloadLoadedLatencySamples, uploadLoadedLatencySamples
-        case downloadSamples, uploadSamples, networkEvents, httpMetrics, downloadReliability, uploadReliability
+        case downloadSamples, uploadSamples, downloadStatistics, uploadStatistics
+        case networkEvents, httpMetrics, downloadReliability, uploadReliability
     }
 
     init(id: UUID = UUID(), startedAt: Date, mode: TestMode, status: MeasurementStage, isSimulated: Bool,
@@ -176,7 +216,9 @@ struct SessionResult: Codable, Identifiable, Sendable {
          serverComparisons: [ServerComparison] = [],
          latencySamples: [LatencySample],
          downloadLoadedLatencySamples: [LatencySample] = [], uploadLoadedLatencySamples: [LatencySample] = [],
-         downloadSamples: [ThroughputSample], uploadSamples: [ThroughputSample], networkEvents: [NetworkEvent],
+         downloadSamples: [ThroughputSample], uploadSamples: [ThroughputSample],
+         downloadStatistics: ThroughputStatistics? = nil, uploadStatistics: ThroughputStatistics? = nil,
+         networkEvents: [NetworkEvent],
          httpMetrics: [HTTPTransactionMetric] = [], downloadReliability: ReliabilityAssessment?,
          uploadReliability: ReliabilityAssessment?) {
         self.id = id; self.startedAt = startedAt; self.mode = mode; self.status = status
@@ -188,6 +230,7 @@ struct SessionResult: Codable, Identifiable, Sendable {
         self.downloadLoadedLatencySamples = downloadLoadedLatencySamples
         self.uploadLoadedLatencySamples = uploadLoadedLatencySamples
         self.downloadSamples = downloadSamples; self.uploadSamples = uploadSamples
+        self.downloadStatistics = downloadStatistics; self.uploadStatistics = uploadStatistics
         self.networkEvents = networkEvents; self.httpMetrics = httpMetrics
         self.downloadReliability = downloadReliability; self.uploadReliability = uploadReliability
     }
@@ -212,6 +255,8 @@ struct SessionResult: Codable, Identifiable, Sendable {
         uploadLoadedLatencySamples = try values.decodeIfPresent([LatencySample].self, forKey: .uploadLoadedLatencySamples) ?? []
         downloadSamples = try values.decode([ThroughputSample].self, forKey: .downloadSamples)
         uploadSamples = try values.decode([ThroughputSample].self, forKey: .uploadSamples)
+        downloadStatistics = try values.decodeIfPresent(ThroughputStatistics.self, forKey: .downloadStatistics)
+        uploadStatistics = try values.decodeIfPresent(ThroughputStatistics.self, forKey: .uploadStatistics)
         networkEvents = try values.decodeIfPresent([NetworkEvent].self, forKey: .networkEvents) ?? []
         httpMetrics = try values.decodeIfPresent([HTTPTransactionMetric].self, forKey: .httpMetrics) ?? []
         downloadReliability = try values.decodeIfPresent(ReliabilityAssessment.self, forKey: .downloadReliability)

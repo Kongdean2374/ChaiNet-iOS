@@ -106,6 +106,8 @@ final class LiveMeasurementProvider: MeasurementProviding {
                                    serverDiscovery: probes, serverComparisons: comparisons,
                                    latencySamples: latencies, downloadLoadedLatencySamples: selectedLoadedDown,
                                    uploadLoadedLatencySamples: selectedLoadedUp, downloadSamples: down, uploadSamples: up,
+                                   downloadStatistics: StatisticsEngine.throughput(down),
+                                   uploadStatistics: StatisticsEngine.throughput(up),
                                    networkEvents: networkEvents, httpMetrics: httpMetrics,
                                    downloadReliability: downReliability, uploadReliability: upReliability)
         onEvent(.finished(result))
@@ -155,6 +157,8 @@ final class LiveMeasurementProvider: MeasurementProviding {
         for _ in 0..<streams { launch() }
         var previousBytes: Int64 = 0
         var elapsed = 0.0
+        let directionStart = Date()
+        var previousSampleTime = directionStart
         var previousRampMean = 0.0
         var nextRampAt = 1.6
         var latencyProbes: [Task<Void, Never>] = []
@@ -162,7 +166,10 @@ final class LiveMeasurementProvider: MeasurementProviding {
         while true {
             try Task.checkCancellation()
             try await Task.sleep(for: .milliseconds(200))
-            elapsed += 0.2
+            let sampleTime = Date()
+            let sampleDuration = max(0.001, sampleTime.timeIntervalSince(previousSampleTime))
+            previousSampleTime = sampleTime
+            elapsed = sampleTime.timeIntervalSince(directionStart)
             // URLSessionTask's counters are read while tasks are active; completed bytes remain in completedBytes.
             let current = completedBytes + tasks.reduce(Int64(0)) { subtotal, task in
                 subtotal + (direction == .download ? task.countOfBytesReceived : task.countOfBytesSent)
@@ -174,8 +181,10 @@ final class LiveMeasurementProvider: MeasurementProviding {
                 subtotal + (direction == .download ? task.countOfBytesReceived : task.countOfBytesSent)
             }
             tasks.removeAll { $0.state == .completed }
-            let sample = ThroughputSample(elapsed: Date().timeIntervalSince(start), mbps: Double(delta) * 8 / 200_000,
-                                          bytes: delta, activeStreams: tasks.filter { $0.state == .running }.count)
+            let sample = ThroughputSample(elapsed: sampleTime.timeIntervalSince(start),
+                                          mbps: Double(delta) * 8 / sampleDuration / 1_000_000,
+                                          bytes: delta, activeStreams: tasks.filter { $0.state == .running }.count,
+                                          intervalSeconds: sampleDuration)
             samples.append(sample)
             let assessment = ReliabilityEngine.assess(samples, policy: policy, rampUpComplete: elapsed >= 3,
                                                        pathChanged: !networkEvents.isEmpty, connectionFailures: failures)
