@@ -11,6 +11,7 @@ final class MeasurementCoordinator {
     private(set) var uploadLoadedLatencySamples: [LatencySample] = []
     private(set) var networkEvents: [NetworkEvent] = []
     private(set) var currentServer: ServerDescriptor?
+    private(set) var networkContext: NetworkSnapshot?
     private(set) var downloadSamples: [ThroughputSample] = []
     private(set) var uploadSamples: [ThroughputSample] = []
     private(set) var assessment: ReliabilityAssessment?
@@ -33,6 +34,7 @@ final class MeasurementCoordinator {
         uploadLoadedLatencySamples = []
         networkEvents = []
         currentServer = nil
+        networkContext = nil
         downloadSamples = []
         uploadSamples = []
         assessment = nil
@@ -52,25 +54,18 @@ final class MeasurementCoordinator {
                 stage = .completed
             } catch {
                 if Task.isCancelled || error is CancellationError {
-                    let partial = SessionResult(startedAt: startedAt ?? Date(), mode: mode, status: .cancelled,
-                                                isSimulated: provider is MockMeasurementProvider, configuration: policy,
-                                                estimate: estimate, actualDuration: elapsed, actualBytes: currentBytes,
-                                                context: NetworkSnapshot(capturedAt: startedAt ?? Date(), interface: nil,
-                                                                         expensive: nil, constrained: nil, publicIPv4: nil,
-                                                                         publicIPv6: nil, ssid: nil), selectedServer: currentServer,
-                                                latencySamples: latencySamples,
-                                                downloadLoadedLatencySamples: downloadLoadedLatencySamples,
-                                                uploadLoadedLatencySamples: uploadLoadedLatencySamples,
-                                                downloadSamples: downloadSamples, uploadSamples: uploadSamples,
-                                                downloadStatistics: StatisticsEngine.throughput(downloadSamples),
-                                                uploadStatistics: StatisticsEngine.throughput(uploadSamples),
-                                                networkEvents: networkEvents,
-                                                downloadReliability: nil, uploadReliability: nil)
+                    let partial = partialResult(status: .cancelled, mode: mode, policy: policy, estimate: estimate,
+                                                simulated: provider is MockMeasurementProvider)
                     do { try context.insertAndSave(partial); result = partial }
                     catch { errorMessage = "已取消，但儲存部分資料失敗：\(error.localizedDescription)" }
                     stage = .cancelled
                 } else {
-                    errorMessage = error.localizedDescription
+                    let failureDescription = error.localizedDescription
+                    errorMessage = failureDescription
+                    let partial = partialResult(status: .failed, mode: mode, policy: policy, estimate: estimate,
+                                                simulated: provider is MockMeasurementProvider)
+                    do { try context.insertAndSave(partial); result = partial }
+                    catch { errorMessage = "\(failureDescription)；儲存部分資料失敗：\(error.localizedDescription)" }
                     stage = .failed
                 }
             }
@@ -81,6 +76,25 @@ final class MeasurementCoordinator {
     func cancel() {
         task?.cancel()
         stage = .cancelled
+    }
+
+    private func partialResult(status: MeasurementStage, mode: TestMode, policy: TestPolicy,
+                               estimate: Estimate, simulated: Bool) -> SessionResult {
+        SessionResult(startedAt: startedAt ?? Date(), mode: mode, status: status,
+                      isSimulated: simulated, configuration: policy,
+                      estimate: estimate, actualDuration: max(elapsed, startedAt.map { Date().timeIntervalSince($0) } ?? 0),
+                      actualBytes: currentBytes,
+                      context: networkContext ?? NetworkSnapshot(capturedAt: startedAt ?? Date(), interface: nil,
+                                                                 expensive: nil, constrained: nil, publicIPv4: nil,
+                                                                 publicIPv6: nil, ssid: nil),
+                      selectedServer: currentServer, latencySamples: latencySamples,
+                      downloadLoadedLatencySamples: downloadLoadedLatencySamples,
+                      uploadLoadedLatencySamples: uploadLoadedLatencySamples,
+                      downloadSamples: downloadSamples, uploadSamples: uploadSamples,
+                      downloadStatistics: StatisticsEngine.throughput(downloadSamples),
+                      uploadStatistics: StatisticsEngine.throughput(uploadSamples),
+                      networkEvents: networkEvents,
+                      downloadReliability: nil, uploadReliability: nil)
     }
 
     private func receive(_ event: MeasurementEvent) {
@@ -94,6 +108,7 @@ final class MeasurementCoordinator {
             uploadSamples = []
             downloadLoadedLatencySamples = []
             uploadLoadedLatencySamples = []
+        case .networkContext(let value): networkContext = value
         case .networkChange(let value): networkEvents.append(value)
         case .latency(let value): latencySamples.append(value)
         case .loadedLatency(let direction, let value):

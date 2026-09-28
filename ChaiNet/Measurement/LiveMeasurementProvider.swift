@@ -43,6 +43,7 @@ final class LiveMeasurementProvider: MeasurementProviding {
         guard let server = servers.first else { throw MeasurementError.noServer }
         if mode == .multiServer && servers.count < 2 { throw MeasurementError.multiServerUnavailable }
         let context = await NetworkContextEngine().snapshot()
+        onEvent(.networkContext(context))
         guard context.interface != nil else { throw MeasurementError.offline }
         onEvent(.server(server))
         onEvent(.stage(.latency))

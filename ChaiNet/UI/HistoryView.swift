@@ -40,6 +40,9 @@ struct HistoryView: View {
                         VStack(alignment: .leading) {
                             Text(TestMode(rawValue: record.mode)?.title ?? record.mode)
                             Text(record.startedAt, style: .date).font(.caption).foregroundStyle(.secondary)
+                            if let status = record.result?.status, status != .completed {
+                                Text(status.title).font(.caption).foregroundStyle(.orange)
+                            }
                             if record.isSimulated { Text("模擬資料").font(.caption).foregroundStyle(.orange) }
                         }
                     }
@@ -63,6 +66,10 @@ struct HistoryDetailView: View {
             if let result = records.first(where: { $0.id == id })?.result {
                 VStack(alignment: .leading, spacing: 18) {
                     Text(result.isSimulated ? "模擬測試" : "真實測試").font(.headline)
+                    if result.status != .completed {
+                        Text("狀態：\(result.status.title)；以下是中斷前收集的部分資料。")
+                            .foregroundStyle(.orange)
+                    }
                     Text("測速傳輸資料量：\(formatBytes(result.actualBytes))；時間：\(Int(result.actualDuration)) 秒")
                     Text("不含 HTTP/TLS 協定開銷及少量探測請求；不是電信帳單流量。")
                         .font(.caption).foregroundStyle(.secondary)
