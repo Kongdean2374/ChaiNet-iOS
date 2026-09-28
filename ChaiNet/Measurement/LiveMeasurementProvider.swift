@@ -9,6 +9,7 @@ final class LiveMeasurementProvider: MeasurementProviding {
     private var completedBytes: Int64 = 0
     private var failures = 0
     private var accepting = false
+    private var measurementGeneration = 0
     private var loadedDown: [LatencySample] = []
     private var loadedUp: [LatencySample] = []
 
@@ -72,6 +73,8 @@ final class LiveMeasurementProvider: MeasurementProviding {
         guard let session else { throw MeasurementError.noServer }
         onEvent(.stage(direction))
         accepting = true
+        measurementGeneration += 1
+        let generation = measurementGeneration
         completedBytes = 0
         failures = 0
         tasks = []
@@ -94,11 +97,11 @@ final class LiveMeasurementProvider: MeasurementProviding {
             if direction == .upload {
                 let payload = Data(repeating: 0xA5, count: 8 * 1024 * 1024)
                 task = session.uploadTask(with: request, from: payload) { [weak self] _, response, error in
-                    Task { @MainActor in self?.complete(response: response, error: error) }
+                    Task { @MainActor in self?.complete(generation: generation, response: response, error: error) }
                 }
             } else {
                 task = session.dataTask(with: request) { [weak self] _, response, error in
-                    Task { @MainActor in self?.complete(response: response, error: error) }
+                    Task { @MainActor in self?.complete(generation: generation, response: response, error: error) }
                 }
             }
             self.tasks.append(task)
@@ -108,6 +111,7 @@ final class LiveMeasurementProvider: MeasurementProviding {
         var previousBytes: Int64 = 0
         var elapsed = 0.0
         var previousRampMean = 0.0
+        var nextRampAt = 1.6
         var latencyProbes: [Task<Void, Never>] = []
         defer { latencyProbes.forEach { $0.cancel() } }
         while true {
@@ -126,7 +130,7 @@ final class LiveMeasurementProvider: MeasurementProviding {
             }
             tasks.removeAll { $0.state == .completed }
             let sample = ThroughputSample(elapsed: Date().timeIntervalSince(start), mbps: Double(delta) * 8 / 200_000,
-                                          bytes: delta, activeStreams: streams)
+                                          bytes: delta, activeStreams: tasks.filter { $0.state == .running }.count)
             samples.append(sample)
             let assessment = ReliabilityEngine.assess(samples, policy: policy, rampUpComplete: elapsed >= 3, connectionFailures: failures)
             onEvent(.throughput(direction, sample, assessment))
@@ -148,7 +152,8 @@ final class LiveMeasurementProvider: MeasurementProviding {
                 }
                 latencyProbes.append(probe)
             }
-            if elapsed >= 1.5 && elapsed.truncatingRemainder(dividingBy: 1.6) < 0.2 && streams < policy.maxStreams {
+            if elapsed >= nextRampAt && streams < policy.maxStreams {
+                nextRampAt += 1.6
                 let recent = StatisticsEngine.mean(samples.suffix(8).map(\.mbps))
                 if previousRampMean == 0 || recent > previousRampMean * (1 + policy.throughputGainThreshold) {
                     previousRampMean = recent
@@ -168,8 +173,8 @@ final class LiveMeasurementProvider: MeasurementProviding {
         }
     }
 
-    private func complete(response: URLResponse?, error: Error?) {
-        guard accepting else { return }
+    private func complete(generation: Int, response: URLResponse?, error: Error?) {
+        guard accepting, measurementGeneration == generation else { return }
         if error != nil || (response as? HTTPURLResponse)?.statusCode != 200 { failures += 1 }
         // Retain the counters before removing finished tasks from the current sample window.
         // Completed tasks stay in `tasks` until the stage ends, so their byte count is included.

@@ -46,4 +46,25 @@ final class CoreTests: XCTestCase {
         let c = NetworkFingerprint(interface: "Cellular", ssid: nil, publicIPv4Prefix: "1.2.3", publicIPv6Prefix: nil, asn: nil, isp: nil, expensive: true, constrained: false)
         XCTAssertGreaterThan(NetworkProfileEngine.match(a, b).confidence, NetworkProfileEngine.match(a, c).confidence)
     }
+
+    func testHistoricalBaselineNeedsThreeMatchingSessions() {
+        let policy = TestPolicy.forMode(.quick)
+        let estimate = EstimateEngine.estimate(mode: .quick, policy: policy)
+        let context = NetworkSnapshot(capturedAt: Date(), interface: "Wi-Fi", expensive: false,
+                                      constrained: false, publicIPv4: "1.2.3.4", publicIPv6: "2001:db8:1:2::1", ssid: "home")
+        let server = ServerDescriptor(id: "server", name: "Test", city: "", provider: "", downloadEndpoint: nil, uploadEndpoint: nil, pingEndpoint: nil)
+        func session(_ speed: Double) -> SessionResult {
+            SessionResult(startedAt: Date(), mode: .quick, status: .completed, isSimulated: false,
+                          configuration: policy, estimate: estimate, actualDuration: 30, actualBytes: 1_000_000,
+                          context: context, selectedServer: server,
+                          latencySamples: [LatencySample(elapsed: 1, milliseconds: 10)],
+                          downloadSamples: [ThroughputSample(elapsed: 2, mbps: speed, bytes: 1, activeStreams: 1)],
+                          uploadSamples: [ThroughputSample(elapsed: 3, mbps: 50, bytes: 1, activeStreams: 1)],
+                          networkEvents: [], downloadReliability: nil, uploadReliability: nil)
+        }
+        let current = session(50)
+        XCTAssertNil(HistoricalBaselineEngine.compare(current: current, history: [session(100), session(100)]))
+        let comparison = HistoricalBaselineEngine.compare(current: current, history: [session(100), session(100), session(100)])
+        XCTAssertEqual(comparison?.downloadDeviationPercent ?? 0, -50, accuracy: 0.001)
+    }
 }

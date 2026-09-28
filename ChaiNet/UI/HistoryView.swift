@@ -5,6 +5,16 @@ struct HistoryView: View {
     @Environment(\.modelContext) private var context
     @Query(sort: \SessionRecord.startedAt, order: .reverse) private var records: [SessionRecord]
     @State private var modeFilter: TestMode?
+    @State private var interfaceFilter: String?
+    @State private var serverFilter: String?
+
+    private var filtered: [SessionRecord] {
+        records.filter { record in
+            (modeFilter == nil || record.mode == modeFilter?.rawValue) &&
+            (interfaceFilter == nil || record.result?.context.interface == interfaceFilter) &&
+            (serverFilter == nil || record.result?.selectedServer?.id == serverFilter)
+        }
+    }
 
     var body: some View {
         NavigationStack {
@@ -13,7 +23,19 @@ struct HistoryView: View {
                     Text("全部").tag(TestMode?.none)
                     ForEach(TestMode.allCases) { mode in Text(mode.title).tag(Optional(mode)) }
                 }
-                ForEach(records.filter { modeFilter == nil || $0.mode == modeFilter?.rawValue }) { record in
+                Picker("網路介面", selection: $interfaceFilter) {
+                    Text("全部").tag(String?.none)
+                    ForEach(Array(Set(records.compactMap { $0.result?.context.interface })).sorted(), id: \.self) { value in
+                        Text(value).tag(Optional(value))
+                    }
+                }
+                Picker("測試伺服器", selection: $serverFilter) {
+                    Text("全部").tag(String?.none)
+                    ForEach(Array(Set(records.compactMap { $0.result?.selectedServer?.id })).sorted(), id: \.self) { value in
+                        Text(value).tag(Optional(value))
+                    }
+                }
+                ForEach(filtered) { record in
                     NavigationLink(value: record.id) {
                         VStack(alignment: .leading) {
                             Text(TestMode(rawValue: record.mode)?.title ?? record.mode)
@@ -22,7 +44,6 @@ struct HistoryView: View {
                         }
                     }
                 }.onDelete { offsets in
-                    let filtered = records.filter { modeFilter == nil || $0.mode == modeFilter?.rawValue }
                     for offset in offsets { context.delete(filtered[offset]) }
                     try? context.save()
                 }
@@ -67,12 +88,26 @@ struct HistoryDetailView: View {
                             finding("大型下載", analysis.largeDownload)
                         }
                     }
+                    if let baseline = HistoricalBaselineEngine.compare(current: result, history: records.compactMap(\.result)) {
+                        GroupBox("同網路歷史比較（\(baseline.matchingSessions) 次）") {
+                            VStack(alignment: .leading) {
+                                Text("下載：\(baseline.downloadDeviationPercent.formatted(.number.precision(.fractionLength(1))))%")
+                                Text("上傳：\(baseline.uploadDeviationPercent.formatted(.number.precision(.fractionLength(1))))%")
+                                Text("延遲：\(baseline.latencyDeviationPercent.formatted(.number.precision(.fractionLength(1))))%")
+                                Text("網路匹配可信度：\(Int(baseline.profileConfidence * 100))%")
+                            }.frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                    } else {
+                        Text("網路識別資訊不足或相符測試少於三次，暫無可信的歷史基準。")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
                     if !result.downloadSamples.isEmpty { ThroughputChart(title: "下載", samples: result.downloadSamples) }
                     if !result.uploadSamples.isEmpty { ThroughputChart(title: "上傳", samples: result.uploadSamples) }
                     if !result.latencySamples.isEmpty { LatencyChart(title: "閒置 HTTP 延遲", samples: result.latencySamples) }
                     if !result.downloadLoadedLatencySamples.isEmpty { LatencyChart(title: "下載負載延遲", samples: result.downloadLoadedLatencySamples) }
                     if !result.uploadLoadedLatencySamples.isEmpty { LatencyChart(title: "上傳負載延遲", samples: result.uploadLoadedLatencySamples) }
                     ShareLink("匯出 JSON", item: ExportEngine.file(result))
+                    ShareLink("匯出 Raw CSV", item: ExportEngine.csvFile(result))
                 }.padding()
             } else { ContentUnavailableView("紀錄不存在", systemImage: "exclamationmark.circle") }
         }.navigationTitle("測試結果")
@@ -93,6 +128,28 @@ enum ExportEngine {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         if let data = try? encoder.encode(result) { try? data.write(to: url, options: .atomic) }
+        return url
+    }
+
+    static func csvFile(_ result: SessionResult) -> URL {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("ChaiNet-\(result.id)-raw.csv")
+        var rows = ["kind,elapsed_seconds,throughput_mbps,bytes,streams,http_latency_ms"]
+        for value in result.latencySamples {
+            rows.append("idle_latency,\(value.elapsed),,,,\(value.milliseconds.map { String($0) } ?? "")")
+        }
+        for value in result.downloadLoadedLatencySamples {
+            rows.append("download_loaded_latency,\(value.elapsed),,,,\(value.milliseconds.map { String($0) } ?? "")")
+        }
+        for value in result.uploadLoadedLatencySamples {
+            rows.append("upload_loaded_latency,\(value.elapsed),,,,\(value.milliseconds.map { String($0) } ?? "")")
+        }
+        for value in result.downloadSamples {
+            rows.append("download,\(value.elapsed),\(value.mbps),\(value.bytes),\(value.activeStreams),")
+        }
+        for value in result.uploadSamples {
+            rows.append("upload,\(value.elapsed),\(value.mbps),\(value.bytes),\(value.activeStreams),")
+        }
+        try? rows.joined(separator: "\n").appending("\n").write(to: url, atomically: true, encoding: .utf8)
         return url
     }
 }
