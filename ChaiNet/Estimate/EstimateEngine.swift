@@ -10,7 +10,7 @@ enum EstimateEngine {
         let minimum = discovery + latency + policy.minimumDuration * directions + extras
         let expected = discovery + latency + policy.targetDuration * directions + extras
         let maximum = discovery + latency + policy.maximumDuration * directions + extras
-        // With no history, the range is intentionally broad; Phase 2 can use a short preflight.
+        // Keep a broad upper bound when historical measurements are unavailable.
         let down = max(1, historicalDownloadMbps ?? preflightDownloadMbps ?? 100)
         let up = max(1, historicalUploadMbps ?? preflightDownloadMbps.map { $0 * 0.2 } ?? 30)
         func bytes(_ duration: Double, _ multiplier: Double) -> Int64 {
