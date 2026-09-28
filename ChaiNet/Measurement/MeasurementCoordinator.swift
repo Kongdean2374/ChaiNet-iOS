@@ -18,7 +18,7 @@ final class MeasurementCoordinator {
     private var startedAt: Date?
     var isRunning: Bool { task != nil }
 
-    func start(mode: TestMode, context: ModelContext, provider: any MeasurementProviding = LiveMeasurementProvider()) {
+    func start(mode: TestMode, context: ModelContext, provider: any MeasurementProviding) {
         guard task == nil else { return }
         stage = .idle
         result = nil
