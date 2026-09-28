@@ -1,0 +1,195 @@
+import Foundation
+import Network
+
+/// HTTP request failure is recorded as request loss; it is not ICMP packet loss.
+@MainActor
+final class LiveMeasurementProvider: MeasurementProviding {
+    private var session: URLSession?
+    private var tasks: [URLSessionTask] = []
+    private var completedBytes: Int64 = 0
+    private var failures = 0
+    private var accepting = false
+
+    func run(mode: TestMode, policy: TestPolicy, estimate: Estimate,
+             onEvent: @escaping @MainActor (MeasurementEvent) -> Void) async throws -> SessionResult {
+        let start = Date()
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.waitsForConnectivity = false
+        configuration.timeoutIntervalForRequest = 15
+        configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
+        let session = URLSession(configuration: configuration)
+        self.session = session
+        defer { accepting = false; tasks.forEach { $0.cancel() }; session.invalidateAndCancel(); self.session = nil; tasks = [] }
+        onEvent(.stage(.discovery))
+        let servers = try await ServerDiscoveryEngine().discover(using: session)
+        guard let server = servers.first else { throw MeasurementError.noServer }
+        let context = await NetworkContextEngine().snapshot()
+        guard context.interface != nil else { throw MeasurementError.offline }
+        onEvent(.stage(.latency))
+        var latencies: [LatencySample] = []
+        for index in 0..<(mode == .quick ? 12 : 30) {
+            try Task.checkCancellation()
+            let begin = Date()
+            do {
+                var request = URLRequest(url: server.pingEndpoint!)
+                request.cachePolicy = .reloadIgnoringLocalCacheData
+                let (_, response) = try await session.data(for: request)
+                guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw MeasurementError.invalidResponse }
+                let sample = LatencySample(elapsed: Date().timeIntervalSince(start), milliseconds: Date().timeIntervalSince(begin) * 1000)
+                latencies.append(sample)
+                onEvent(.latency(sample))
+            } catch {
+                let sample = LatencySample(elapsed: Date().timeIntervalSince(start), milliseconds: nil)
+                latencies.append(sample)
+                onEvent(.latency(sample))
+            }
+            if index < 29 { try await Task.sleep(for: .milliseconds(80)) }
+        }
+        let down = try await measure(.download, server: server, policy: policy, start: start, onEvent: onEvent)
+        let downReliability = ReliabilityEngine.assess(down, policy: policy, connectionFailures: failures)
+        let up = try await measure(.upload, server: server, policy: policy, start: start, onEvent: onEvent)
+        let upReliability = ReliabilityEngine.assess(up, policy: policy, connectionFailures: failures)
+        onEvent(.stage(.analysis))
+        let bytes = down.reduce(Int64(0)) { $0 + $1.bytes } + up.reduce(Int64(0)) { $0 + $1.bytes }
+        let result = SessionResult(startedAt: start, mode: mode, status: .completed, isSimulated: false,
+                                   configuration: policy, estimate: estimate, actualDuration: Date().timeIntervalSince(start),
+                                   actualBytes: bytes, context: context, selectedServer: server,
+                                   latencySamples: latencies, downloadSamples: down, uploadSamples: up,
+                                   networkEvents: [], downloadReliability: downReliability, uploadReliability: upReliability)
+        onEvent(.finished(result))
+        return result
+    }
+
+    private func measure(_ direction: MeasurementStage, server: ServerDescriptor, policy: TestPolicy, start: Date,
+                         onEvent: @escaping @MainActor (MeasurementEvent) -> Void) async throws -> [ThroughputSample] {
+        guard let session else { throw MeasurementError.noServer }
+        onEvent(.stage(direction))
+        accepting = true
+        completedBytes = 0
+        failures = 0
+        tasks = []
+        var samples: [ThroughputSample] = []
+        var target = policy.targetDuration
+        var streams = policy.minStreams
+        let launch: () -> Void = { [weak self] in
+            guard let self, self.accepting else { return }
+            let url: URL
+            if direction == .download {
+                guard let base = server.downloadEndpoint, var components = URLComponents(url: base, resolvingAgainstBaseURL: false) else { return }
+                components.queryItems = [URLQueryItem(name: "bytes", value: "8388608"), URLQueryItem(name: "t", value: UUID().uuidString)]
+                guard let formed = components.url else { return }
+                url = formed
+            } else { guard let formed = server.uploadEndpoint else { return }; url = formed }
+            var request = URLRequest(url: url)
+            request.cachePolicy = .reloadIgnoringLocalCacheData
+            if direction == .upload { request.httpMethod = "POST" }
+            let task: URLSessionTask
+            if direction == .upload {
+                let payload = Data(repeating: 0xA5, count: 8 * 1024 * 1024)
+                task = session.uploadTask(with: request, from: payload) { [weak self] _, response, error in
+                    Task { @MainActor in self?.complete(response: response, error: error) }
+                }
+            } else {
+                task = session.dataTask(with: request) { [weak self] _, response, error in
+                    Task { @MainActor in self?.complete(response: response, error: error) }
+                }
+            }
+            self.tasks.append(task)
+            task.resume()
+        }
+        for _ in 0..<streams { launch() }
+        var previousBytes: Int64 = 0
+        var elapsed = 0.0
+        var previousRampMean = 0.0
+        while true {
+            try Task.checkCancellation()
+            try await Task.sleep(for: .milliseconds(200))
+            elapsed += 0.2
+            // URLSessionTask's counters are read while tasks are active; completed bytes remain in completedBytes.
+            let current = completedBytes + tasks.reduce(Int64(0)) { subtotal, task in
+                subtotal + (direction == .download ? task.countOfBytesReceived : task.countOfBytesSent)
+            }
+            let delta = max(0, current - previousBytes)
+            previousBytes = current
+            let completed = tasks.filter { $0.state == .completed }
+            completedBytes += completed.reduce(Int64(0)) { subtotal, task in
+                subtotal + (direction == .download ? task.countOfBytesReceived : task.countOfBytesSent)
+            }
+            tasks.removeAll { $0.state == .completed }
+            let sample = ThroughputSample(elapsed: Date().timeIntervalSince(start), mbps: Double(delta) * 8 / 200_000,
+                                          bytes: delta, activeStreams: streams)
+            samples.append(sample)
+            let assessment = ReliabilityEngine.assess(samples, policy: policy, rampUpComplete: elapsed >= 3, connectionFailures: failures)
+            onEvent(.throughput(direction, sample, assessment))
+            if elapsed >= 1.5 && elapsed.truncatingRemainder(dividingBy: 1.6) < 0.2 && streams < policy.maxStreams {
+                let recent = StatisticsEngine.mean(samples.suffix(8).map(\.mbps))
+                if previousRampMean == 0 || recent > previousRampMean * (1 + policy.throughputGainThreshold) {
+                    previousRampMean = recent
+                    let count = min(streams, policy.maxStreams - streams)
+                    streams += count
+                    for _ in 0..<count { launch() }
+                }
+            }
+            // Replace completed requests so the stream stays saturated.
+            let active = tasks.filter { $0.state == .running }.count
+            for _ in active..<streams { launch() }
+            switch AdaptiveDurationEngine.decide(elapsed: elapsed, currentTarget: target, policy: policy,
+                                                 assessment: assessment, rampUpComplete: elapsed >= 3) {
+            case .finish, .maximumReached: accepting = false; tasks.forEach { $0.cancel() }; tasks = []; return samples
+            case .continueUntil(let next): target = next
+            }
+        }
+    }
+
+    private func complete(response: URLResponse?, error: Error?) {
+        guard accepting else { return }
+        if error != nil || (response as? HTTPURLResponse)?.statusCode != 200 { failures += 1 }
+        // Retain the counters before removing finished tasks from the current sample window.
+        // Completed tasks stay in `tasks` until the stage ends, so their byte count is included.
+    }
+}
+
+enum MeasurementError: LocalizedError {
+    case offline, noServer, invalidResponse
+    var errorDescription: String? {
+        switch self {
+        case .offline: "目前沒有可用的網路連線"
+        case .noServer: "找不到可用測速伺服器"
+        case .invalidResponse: "伺服器傳回非預期結果"
+        }
+    }
+}
+
+struct NetworkContextEngine {
+    func snapshot() async -> NetworkSnapshot {
+        let monitor = NWPathMonitor()
+        let path: NWPath = await withCheckedContinuation { continuation in
+            monitor.pathUpdateHandler = { path in monitor.cancel(); continuation.resume(returning: path) }
+            monitor.start(queue: DispatchQueue(label: "cc.chaihome.path"))
+        }
+        let interface: String? = path.status != .satisfied ? nil : path.usesInterfaceType(.wifi) ? "Wi-Fi" : path.usesInterfaceType(.cellular) ? "Cellular" : path.usesInterfaceType(.wiredEthernet) ? "Ethernet" : "Other"
+        return NetworkSnapshot(capturedAt: Date(), interface: interface, expensive: path.isExpensive,
+                               constrained: path.isConstrained, publicIPv4: nil, publicIPv6: nil, ssid: nil,
+                               note: "Public IP、SSID、BSSID 未取得；不推測")
+    }
+}
+
+struct ServerDiscoveryEngine {
+    // Cloudflare's documented public speedtest endpoints; one network/provider, never label as multi-server.
+    private let candidates = [ServerDescriptor(id: "cloudflare", name: "Cloudflare Edge", city: "自動路由", provider: "Cloudflare",
+                                               downloadEndpoint: URL(string: "https://speed.cloudflare.com/__down"),
+                                               uploadEndpoint: URL(string: "https://speed.cloudflare.com/__up"),
+                                               pingEndpoint: URL(string: "https://speed.cloudflare.com/__down?bytes=0"))]
+    func discover(using session: URLSession) async throws -> [ServerDescriptor] {
+        var available: [(ServerDescriptor, Double)] = []
+        for server in candidates {
+            guard let url = server.pingEndpoint else { continue }
+            let begin = Date()
+            do {
+                let (_, response) = try await session.data(from: url)
+                if (response as? HTTPURLResponse)?.statusCode == 200 { available.append((server, Date().timeIntervalSince(begin))) }
+            } catch { continue }
+        }
+        return available.sorted { $0.1 < $1.1 }.map(\.0)
+    }
+}

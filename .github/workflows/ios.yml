@@ -1,0 +1,48 @@
+name: iOS build and unsigned IPA
+on:
+  push:
+    branches: ['**']
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install XcodeGen
+        run: brew install xcodegen
+      - name: Generate Xcode project
+        run: xcodegen generate
+      - name: Compile and run unit tests
+        run: |
+          xcodebuild test -project ChaiNet.xcodeproj -scheme ChaiNet -destination 'platform=iOS Simulator,name=iPhone 17 Pro' CODE_SIGNING_ALLOWED=NO -derivedDataPath build/DerivedData
+      - name: Build device application without signing
+        run: |
+          xcodebuild build -project ChaiNet.xcodeproj -scheme ChaiNet -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO -derivedDataPath build/DerivedData
+      - name: Package unsigned IPA
+        run: |
+          mkdir -p build/Payload
+          cp -R build/DerivedData/Build/Products/Release-iphoneos/ChaiNet.app build/Payload/
+          cd build
+          zip -qr ChaiNet-unsigned.ipa Payload
+      - name: Build information
+        run: |
+          python3 - <<'PY'
+          import datetime, json, os
+          with open('build/build-info.json', 'w') as f:
+              json.dump({'commitSHA': os.environ['GITHUB_SHA'], 'buildNumber': os.environ['GITHUB_RUN_NUMBER'], 'version': '0.1.0', 'buildDate': datetime.datetime.now(datetime.timezone.utc).isoformat(), 'configuration': 'Release'}, f, indent=2)
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ChaiNet-unsigned-${{ github.run_number }}
+          path: |
+            build/ChaiNet-unsigned.ipa
+            build/build-info.json
+      - name: Attach assets to tagged release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "${GITHUB_REF_NAME}" build/ChaiNet-unsigned.ipa build/build-info.json --generate-notes --verify-tag

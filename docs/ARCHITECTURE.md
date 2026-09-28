@@ -1,0 +1,17 @@
+# Architecture and measurement contract
+
+The workspace started empty; there was no existing iOS project or repository to migrate. `project.yml` defines the app and test target. Source modules are arranged by responsibility, leaving the live HTTP provider behind `MeasurementProviding`.
+
+## State machine
+
+`idle → discovery → latency → download → upload → analysis → completed`; cancellation and errors lead to `cancelled` or `failed`. The current implementation does not yet have loaded latency, DNS diagnostics, or path transition capture, so it must not classify bufferbloat or IP packet loss.
+
+## Algorithms
+
+For each direction, a policy supplies minimum, target and maximum time; after the minimum, sufficient stable samples can finish early. At target time, unreliable measurements extend in small steps until the hard maximum. Reliability combines sample count, post-ramp coefficient of variation, rolling trend, percentile spread and connection failures. The chart expands immediately and shrinks toward the current range gradually.
+
+Estimate uses policy plus either historical throughput or broad no-history assumptions. Until a real preflight is implemented, this is an uncertainty band, not a calibrated estimate. Server discovery probes the documented endpoint and rejects non-200 responses. It has one provider today, so multi-server ranking, fallback and aggregate throughput are unavailable.
+
+## Integrity boundaries
+
+HTTP request RTT includes HTTP/TLS setup and is not ICMP RTT. Failed HTTP probes indicate request failure, not IP packet loss. Public IP, Wi-Fi names, radio metrics, TLS metrics and ASN remain absent unless collected by a lawful explicit source. Tests require an actual iOS build and device measurements before results can be considered validated.

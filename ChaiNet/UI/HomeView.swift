@@ -1,0 +1,86 @@
+import SwiftUI
+import SwiftData
+import Charts
+
+struct HomeView: View {
+    @Environment(\.modelContext) private var modelContext
+    @State private var coordinator = MeasurementCoordinator()
+    @State private var selectedMode: TestMode = .quick
+
+    var body: some View {
+        TabView {
+            NavigationStack {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 18) {
+                        Text("ChaiNet").font(.largeTitle.bold())
+                        Picker("測試模式", selection: $selectedMode) {
+                            ForEach(TestMode.allCases) { mode in Text(mode.title).tag(mode) }
+                        }.pickerStyle(.menu)
+                        let estimate = EstimateEngine.estimate(mode: selectedMode, policy: .forMode(selectedMode))
+                        GroupBox("測試前預估") {
+                            VStack(alignment: .leading, spacing: 8) {
+                                Text("時間 \(Int(estimate.minimumSeconds))～\(Int(estimate.maximumSeconds)) 秒")
+                                Text("流量 \(formatBytes(estimate.minimumBytes))～\(formatBytes(estimate.maximumBytes))")
+                                Text(estimate.throughputSource).font(.caption).foregroundStyle(.secondary)
+                                Text("高速連線實際使用量可能超出估計。").font(.caption)
+                            }.frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                        if coordinator.isRunning {
+                            VStack(alignment: .leading) {
+                                Text("目前階段：\(coordinator.stage.title)")
+                                Text("已用流量：\(formatBytes(coordinator.currentBytes))")
+                                if let confidence = coordinator.assessment {
+                                    Text("量測可信度：\(confidence.state.rawValue) (\(Int(confidence.score)))")
+                                }
+                            }
+                            Button("取消測試", role: .destructive) { coordinator.cancel() }.buttonStyle(.bordered)
+                        } else {
+                            Button("開始測試") { coordinator.start(mode: selectedMode, context: modelContext, provider: LiveMeasurementProvider()) }
+                                .buttonStyle(.borderedProminent)
+                        }
+                        if let error = coordinator.errorMessage { Text(error).foregroundStyle(.red) }
+                        if !coordinator.downloadSamples.isEmpty {
+                            ThroughputChart(title: "下載", samples: coordinator.downloadSamples)
+                        }
+                        if !coordinator.uploadSamples.isEmpty {
+                            ThroughputChart(title: "上傳", samples: coordinator.uploadSamples)
+                        }
+                        if let result = coordinator.result {
+                            NavigationLink("查看結果", value: result.id)
+                        }
+                    }.padding()
+                }
+                .navigationDestination(for: UUID.self) { id in HistoryDetailView(id: id) }
+            }.tabItem { Label("測試", systemImage: "speedometer") }
+            HistoryView().tabItem { Label("歷史", systemImage: "clock.arrow.circlepath") }
+        }
+    }
+}
+
+func formatBytes(_ bytes: Int64) -> String {
+    ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
+}
+
+struct ThroughputChart: View {
+    let title: String
+    let samples: [ThroughputSample]
+    @State private var scale = ChartScaleEngine()
+    @State private var range: ClosedRange<Double> = 0...10
+    var body: some View {
+        VStack(alignment: .leading) {
+            Text(title).font(.headline)
+            Chart(samples) { sample in
+                LineMark(x: .value("秒", sample.elapsed), y: .value("Mbps", sample.mbps))
+            }
+            .chartXScale(domain: 0...max(1, samples.last?.elapsed ?? 1))
+            .chartYScale(domain: range)
+            .frame(height: 180)
+        }
+        .onAppear { refreshScale() }
+        .onChange(of: samples.count) { _, _ in refreshScale() }
+    }
+
+    private func refreshScale() {
+        range = scale.update(values: samples.map(\.mbps), elapsed: samples.last?.elapsed ?? 0, startAtZero: true)
+    }
+}

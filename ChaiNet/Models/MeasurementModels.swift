@@ -1,0 +1,149 @@
+import Foundation
+
+enum TestMode: String, Codable, CaseIterable, Identifiable, Sendable {
+    case quick, full, advanced, gaming, stress, multiServer, custom
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .quick: "快速測試"
+        case .full: "完整測試"
+        case .advanced: "詳細測試"
+        case .gaming: "遊戲網路"
+        case .stress: "壓力測試"
+        case .multiServer: "多伺服器"
+        case .custom: "自訂測試"
+        }
+    }
+}
+
+enum MeasurementStage: String, Codable, Sendable {
+    case idle, discovery, latency, download, upload, loadedLatency, analysis, completed, cancelled, failed
+    var title: String {
+        switch self {
+        case .idle: "待命"
+        case .discovery: "搜尋伺服器"
+        case .latency: "延遲"
+        case .download: "下載"
+        case .upload: "上傳"
+        case .loadedLatency: "負載延遲"
+        case .analysis: "分析"
+        case .completed: "完成"
+        case .cancelled: "已取消"
+        case .failed: "失敗"
+        }
+    }
+}
+
+struct TestPolicy: Codable, Equatable, Sendable {
+    var minimumDuration: Double
+    var targetDuration: Double
+    var maximumDuration: Double
+    var extensionStep: Double
+    var minSamples: Int
+    var stabilityWindow: Double
+    var reliabilityTarget: Double
+    var sampleInterval: Double = 0.2
+    var minStreams: Int = 1
+    var maxStreams: Int = 16
+    var throughputGainThreshold: Double = 0.08
+
+    static func forMode(_ mode: TestMode) -> TestPolicy {
+        switch mode {
+        case .quick: TestPolicy(minimumDuration: 8, targetDuration: 12, maximumDuration: 18, extensionStep: 2, minSamples: 24, stabilityWindow: 3, reliabilityTarget: 78)
+        case .full, .gaming: TestPolicy(minimumDuration: 12, targetDuration: 18, maximumDuration: 30, extensionStep: 3, minSamples: 40, stabilityWindow: 4, reliabilityTarget: 84)
+        case .advanced, .multiServer, .custom: TestPolicy(minimumDuration: 18, targetDuration: 25, maximumDuration: 40, extensionStep: 3, minSamples: 60, stabilityWindow: 5, reliabilityTarget: 88)
+        case .stress: TestPolicy(minimumDuration: 25, targetDuration: 40, maximumDuration: 90, extensionStep: 3, minSamples: 80, stabilityWindow: 5, reliabilityTarget: 85)
+        }
+    }
+}
+
+struct ThroughputSample: Codable, Identifiable, Sendable {
+    var id: UUID = UUID()
+    var elapsed: Double
+    var mbps: Double
+    var bytes: Int64
+    var activeStreams: Int
+}
+
+struct LatencySample: Codable, Identifiable, Sendable {
+    var id: UUID = UUID()
+    var elapsed: Double
+    var milliseconds: Double?
+}
+
+enum ReliabilityState: String, Codable, Sendable {
+    case excellent, good, acceptable, unstable, insufficient
+}
+
+struct ReliabilityAssessment: Codable, Sendable {
+    var score: Double
+    var state: ReliabilityState
+    var reasons: [String]
+    var sampleCount: Int
+    var coefficientOfVariation: Double
+}
+
+struct Estimate: Codable, Sendable {
+    var minimumSeconds: Double
+    var expectedSeconds: Double
+    var maximumSeconds: Double
+    var minimumBytes: Int64
+    var expectedBytes: Int64
+    var maximumBytes: Int64
+    var throughputSource: String
+}
+
+struct NetworkSnapshot: Codable, Sendable {
+    var capturedAt: Date
+    var interface: String?
+    var expensive: Bool?
+    var constrained: Bool?
+    var publicIPv4: String?
+    var publicIPv6: String?
+    var ssid: String?
+    var note: String = "Phase 1: 未啟用真實網路探測"
+}
+
+struct ServerDescriptor: Codable, Identifiable, Sendable {
+    var id: String
+    var name: String
+    var city: String
+    var provider: String
+    var downloadEndpoint: URL?
+    var uploadEndpoint: URL?
+    var pingEndpoint: URL?
+}
+
+struct NetworkEvent: Codable, Sendable {
+    var elapsed: Double
+    var kind: String
+    var oldPath: String?
+    var newPath: String?
+}
+
+struct SessionResult: Codable, Identifiable, Sendable {
+    var id: UUID = UUID()
+    var startedAt: Date
+    var mode: TestMode
+    var status: MeasurementStage
+    var isSimulated: Bool
+    var configuration: TestPolicy
+    var estimate: Estimate
+    var actualDuration: Double
+    var actualBytes: Int64
+    var context: NetworkSnapshot
+    var selectedServer: ServerDescriptor?
+    var latencySamples: [LatencySample]
+    var downloadSamples: [ThroughputSample]
+    var uploadSamples: [ThroughputSample]
+    var networkEvents: [NetworkEvent]
+    var downloadReliability: ReliabilityAssessment?
+    var uploadReliability: ReliabilityAssessment?
+}
+
+enum MeasurementEvent: Sendable {
+    case stage(MeasurementStage)
+    case latency(LatencySample)
+    case throughput(MeasurementStage, ThroughputSample, ReliabilityAssessment)
+    case finished(SessionResult)
+}

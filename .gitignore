@@ -1,0 +1,10 @@
+.DS_Store
+*.xcuserstate
+xcuserdata/
+DerivedData/
+build/
+*.ipa
+*.xcarchive
+ChaiNet.xcodeproj/
+
+.codex/

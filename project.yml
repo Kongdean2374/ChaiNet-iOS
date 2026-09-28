@@ -1,0 +1,33 @@
+name: ChaiNet
+options:
+  bundleIdPrefix: cc.chaihome
+  deploymentTarget:
+    iOS: '26.0'
+settings:
+  base:
+    SWIFT_VERSION: '5.0'
+    TARGETED_DEVICE_FAMILY: '1,2'
+    GENERATE_INFOPLIST_FILE: YES
+    CODE_SIGNING_ALLOWED: NO
+targets:
+  ChaiNet:
+    type: application
+    platform: iOS
+    sources: [ChaiNet]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: cc.chaihome.ChaiNet
+        INFOPLIST_KEY_CFBundleDisplayName: ChaiNet
+        INFOPLIST_KEY_UILaunchScreen_Generation: YES
+        MARKETING_VERSION: 0.1.0
+        CURRENT_PROJECT_VERSION: 1
+  ChaiNetTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources: [ChaiNetTests]
+    dependencies:
+      - target: ChaiNet
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: cc.chaihome.ChaiNetTests
+        GENERATE_INFOPLIST_FILE: YES
