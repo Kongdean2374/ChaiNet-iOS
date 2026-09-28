@@ -243,9 +243,20 @@ struct NetworkContextEngine {
             monitor.start(queue: DispatchQueue(label: "cc.chaihome.path"))
         }
         let interface: String? = path.status != .satisfied ? nil : path.usesInterfaceType(.wifi) ? "Wi-Fi" : path.usesInterfaceType(.cellular) ? "Cellular" : path.usesInterfaceType(.wiredEthernet) ? "Ethernet" : "Other"
+        var publicIP: String?
+        if let url = URL(string: "https://speed.cloudflare.com/cdn-cgi/trace"),
+           let result = try? await URLSession.shared.data(from: url),
+           (result.1 as? HTTPURLResponse)?.statusCode == 200,
+           result.0.count < 4_096,
+           let body = String(data: result.0, encoding: .utf8) {
+            publicIP = body.split(separator: "\n").first { $0.hasPrefix("ip=") }.map { String($0.dropFirst(3)) }
+        }
         return NetworkSnapshot(capturedAt: Date(), interface: interface, expensive: path.isExpensive,
-                               constrained: path.isConstrained, publicIPv4: nil, publicIPv6: nil, ssid: nil,
-                               note: "Public IP、SSID、BSSID 未取得；不推測")
+                               constrained: path.isConstrained,
+                               publicIPv4: publicIP?.contains(".") == true ? publicIP : nil,
+                               publicIPv6: publicIP?.contains(":") == true ? publicIP : nil,
+                               ssid: nil,
+                               note: "Public IP 由 Cloudflare trace 觀察；SSID/BSSID 沒有權限時 unavailable")
     }
 }
 

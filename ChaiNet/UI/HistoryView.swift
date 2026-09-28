@@ -56,6 +56,7 @@ struct HistoryView: View {
 
 struct HistoryDetailView: View {
     @Query private var records: [SessionRecord]
+    @State private var includeSensitiveNetworkInformation = false
     let id: UUID
     var body: some View {
         ScrollView {
@@ -111,7 +112,8 @@ struct HistoryDetailView: View {
                     if !result.latencySamples.isEmpty { LatencyChart(title: "閒置 HTTP 延遲", samples: result.latencySamples) }
                     if !result.downloadLoadedLatencySamples.isEmpty { LatencyChart(title: "下載負載延遲", samples: result.downloadLoadedLatencySamples) }
                     if !result.uploadLoadedLatencySamples.isEmpty { LatencyChart(title: "上傳負載延遲", samples: result.uploadLoadedLatencySamples) }
-                    ShareLink("匯出 JSON", item: ExportEngine.file(result))
+                    Toggle("匯出敏感網路資訊", isOn: $includeSensitiveNetworkInformation)
+                    ShareLink("匯出 JSON", item: ExportEngine.file(result, includeSensitive: includeSensitiveNetworkInformation))
                     ShareLink("匯出 Raw CSV", item: ExportEngine.csvFile(result))
                 }.padding()
             } else { ContentUnavailableView("紀錄不存在", systemImage: "exclamationmark.circle") }
@@ -128,11 +130,23 @@ struct HistoryDetailView: View {
 }
 
 enum ExportEngine {
-    static func file(_ result: SessionResult) -> URL {
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent("ChaiNet-\(result.id).json")
+    static func file(_ result: SessionResult, includeSensitive: Bool = false) -> URL {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("ChaiNet-\(result.id)-\(includeSensitive ? "full" : "redacted").json")
+        var export = result
+        if !includeSensitive {
+            export.context.publicIPv4 = nil
+            export.context.publicIPv6 = nil
+            export.context.ssid = nil
+            export.httpMetrics = export.httpMetrics.map { item in
+                var metric = item
+                metric.localAddress = nil
+                metric.remoteAddress = nil
+                return metric
+            }
+        }
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        if let data = try? encoder.encode(result) { try? data.write(to: url, options: .atomic) }
+        if let data = try? encoder.encode(export) { try? data.write(to: url, options: .atomic) }
         return url
     }
 
