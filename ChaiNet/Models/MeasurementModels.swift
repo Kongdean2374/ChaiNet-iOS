@@ -198,6 +198,8 @@ struct SessionResult: Codable, Identifiable, Sendable {
     var uploadLoadedLatencySamples: [LatencySample] = []
     var downloadSamples: [ThroughputSample]
     var uploadSamples: [ThroughputSample]
+    var downloadStatistics: ThroughputStatistics?
+    var uploadStatistics: ThroughputStatistics?
     var networkEvents: [NetworkEvent]
     var httpMetrics: [HTTPTransactionMetric] = []
     var downloadReliability: ReliabilityAssessment?
