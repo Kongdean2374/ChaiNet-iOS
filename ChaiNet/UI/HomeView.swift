@@ -9,6 +9,7 @@ struct HomeView: View {
     @State private var selectedMode: TestMode = .quick
     @State private var configuredDuration = 40
     @State private var configuredMaxStreams = 16
+    @State private var preflightDownloadMbps: Double?
 
     private var selectedPolicy: TestPolicy {
         var policy = TestPolicy.forMode(selectedMode)
@@ -34,12 +35,17 @@ struct HomeView: View {
                             Stepper("每方向目標：\(configuredDuration) 秒", value: $configuredDuration, in: 10...180, step: 5)
                             Stepper("最多 \(configuredMaxStreams) 條連線", value: $configuredMaxStreams, in: 1...32)
                         }
-                        let estimate = EstimateEngine.estimate(mode: selectedMode, policy: selectedPolicy)
+                        let estimate = EstimateEngine.estimate(mode: selectedMode, policy: selectedPolicy,
+                                                               preflightDownloadMbps: preflightDownloadMbps)
                         GroupBox("測試前預估") {
                             VStack(alignment: .leading, spacing: 8) {
                                 Text("時間 \(Int(estimate.minimumSeconds))～\(Int(estimate.maximumSeconds)) 秒")
                                 Text("流量 \(formatBytes(estimate.minimumBytes))～\(formatBytes(estimate.maximumBytes))")
                                 Text(estimate.throughputSource).font(.caption).foregroundStyle(.secondary)
+                                if let preflightDownloadMbps {
+                                    Text("預探測約 \(Int(preflightDownloadMbps)) Mbps；正式測速可能不同。")
+                                        .font(.caption).foregroundStyle(.secondary)
+                                }
                                 Text("高速連線實際使用量可能超出估計。").font(.caption)
                             }.frame(maxWidth: .infinity, alignment: .leading)
                         }
@@ -61,7 +67,9 @@ struct HomeView: View {
                         } else {
                             Button("開始測試") {
                                 coordinator.start(mode: selectedMode, context: modelContext,
-                                                  policy: selectedPolicy, provider: LiveMeasurementProvider())
+                                                  policy: selectedPolicy,
+                                                  preflightDownloadMbps: preflightDownloadMbps,
+                                                  provider: LiveMeasurementProvider())
                             }
                                 .buttonStyle(.borderedProminent)
                         }
@@ -93,6 +101,7 @@ struct HomeView: View {
         .onChange(of: scenePhase) { _, value in
             if value == .background && coordinator.isRunning { coordinator.cancel() }
         }
+        .task { preflightDownloadMbps = await BandwidthPreflightEngine().probe() }
     }
 }
 

@@ -31,8 +31,10 @@ final class CoreTests: XCTestCase {
         let p = TestPolicy.forMode(.quick)
         let unknown = EstimateEngine.estimate(mode: .quick, policy: p)
         let known = EstimateEngine.estimate(mode: .quick, policy: p, historicalDownloadMbps: 1000, historicalUploadMbps: 100)
+        let preflight = EstimateEngine.estimate(mode: .quick, policy: p, preflightDownloadMbps: 500)
         XCTAssertLessThan(unknown.minimumBytes, unknown.maximumBytes)
         XCTAssertGreaterThan(known.expectedBytes, unknown.expectedBytes)
+        XCTAssertGreaterThan(preflight.expectedBytes, unknown.expectedBytes)
         var scale = ChartScaleEngine()
         let expanded = scale.update(values: [10, 100], elapsed: 1, startAtZero: true)
         let shrunk = scale.update(values: [10], elapsed: 2, startAtZero: true)
@@ -84,5 +86,6 @@ final class CoreTests: XCTestCase {
         let decoded = try JSONDecoder().decode(SessionResult.self, from: JSONSerialization.data(withJSONObject: json))
         XCTAssertTrue(decoded.downloadLoadedLatencySamples.isEmpty)
         XCTAssertTrue(decoded.httpMetrics.isEmpty)
+        XCTAssertEqual(AnalysisEngine.analyze(decoded).uploadCongestion.result, "樣本不足")
     }
 }

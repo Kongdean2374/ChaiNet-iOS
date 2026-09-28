@@ -22,7 +22,7 @@ final class MeasurementCoordinator {
     var isRunning: Bool { task != nil }
 
     func start(mode: TestMode, context: ModelContext, policy selectedPolicy: TestPolicy? = nil,
-               provider: any MeasurementProviding) {
+               preflightDownloadMbps: Double? = nil, provider: any MeasurementProviding) {
         guard task == nil else { return }
         stage = .idle
         result = nil
@@ -38,7 +38,8 @@ final class MeasurementCoordinator {
         elapsed = 0
         startedAt = Date()
         let policy = selectedPolicy ?? TestPolicy.forMode(mode)
-        let estimate = EstimateEngine.estimate(mode: mode, policy: policy)
+        let estimate = EstimateEngine.estimate(mode: mode, policy: policy,
+                                              preflightDownloadMbps: preflightDownloadMbps)
         task = Task { @MainActor in
             do {
                 let completed = try await provider.run(mode: mode, policy: policy, estimate: estimate) { [weak self] event in

@@ -92,8 +92,12 @@ struct HistoryDetailView: View {
                         VStack(alignment: .leading, spacing: 8) {
                             finding("整體", analysis.overall)
                             finding("遊戲", analysis.gaming)
+                            finding("語音聊天", analysis.voiceChat)
                             finding("串流", analysis.streaming)
+                            finding("雲端遊戲", analysis.cloudGaming)
                             finding("大型下載", analysis.largeDownload)
+                            finding("大型上傳", analysis.largeUpload)
+                            finding("上傳負載延遲", analysis.uploadCongestion)
                         }
                     }
                     if let baseline = HistoricalBaselineEngine.compare(current: result, history: records.compactMap(\.result)) {
