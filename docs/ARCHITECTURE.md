@@ -10,7 +10,7 @@ The workspace started empty; there was no existing iOS project or repository to 
 
 For each direction, a policy supplies minimum, target and maximum time; after the minimum, sufficient stable samples can finish early. At target time, unreliable measurements extend in small steps until the hard maximum. Reliability combines sample count, post-ramp coefficient of variation, rolling trend, percentile spread and connection failures. The chart expands immediately and shrinks toward the current range gradually.
 
-Estimate uses policy plus either historical throughput, a brief non-result preflight, or broad no-history assumptions. The preflight includes connection setup, so its throughput is a rough tier, not a calibrated speed estimate. Server discovery probes the documented endpoint and rejects non-200 responses. It has one provider today, so multi-server ranking, fallback and aggregate throughput are unavailable.
+Estimate uses policy plus either historical throughput, a brief non-result preflight, or broad no-history assumptions. The preflight includes connection setup, so its throughput is a rough tier, not a calibrated speed estimate. Server discovery loads up to 12 HTTPS manifest entries, probes each three times and ranks available servers. It has one built-in provider; independently hosted entries are necessary for a meaningful two-server comparison. Multi-server aggregate stress remains unavailable.
 
 ## Integrity boundaries
 

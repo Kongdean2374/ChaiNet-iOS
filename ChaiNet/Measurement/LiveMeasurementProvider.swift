@@ -4,6 +4,8 @@ import Network
 /// HTTP request failure is recorded as request loss; it is not ICMP packet loss.
 @MainActor
 final class LiveMeasurementProvider: MeasurementProviding {
+    private let manifestURL: URL?
+    init(manifestURL: URL? = nil) { self.manifestURL = manifestURL }
     private var session: URLSession?
     private var tasks: [URLSessionTask] = []
     private var completedBytes: Int64 = 0
@@ -36,11 +38,13 @@ final class LiveMeasurementProvider: MeasurementProviding {
             accepting = false; tasks.forEach { $0.cancel() }; session.invalidateAndCancel(); self.session = nil; tasks = []
         }
         onEvent(.stage(.discovery))
-        let servers = try await ServerDiscoveryEngine().discover(using: session)
+        let probes = await ServerDiscoveryEngine(manifestURL: manifestURL).discover(using: session)
+        let servers = probes.filter { $0.successful > 0 }.map(\.server)
         guard let server = servers.first else { throw MeasurementError.noServer }
         if mode == .multiServer && servers.count < 2 { throw MeasurementError.multiServerUnavailable }
         let context = await NetworkContextEngine().snapshot()
         guard context.interface != nil else { throw MeasurementError.offline }
+        onEvent(.server(server))
         onEvent(.stage(.latency))
         var latencies: [LatencySample] = []
         for index in 0..<(mode == .quick ? 12 : 30) {
@@ -67,14 +71,41 @@ final class LiveMeasurementProvider: MeasurementProviding {
         let up = try await measure(.upload, server: server, policy: policy, start: start, onEvent: onEvent)
         let upReliability = ReliabilityEngine.assess(up, policy: policy,
                                                      pathChanged: !networkEvents.isEmpty, connectionFailures: failures)
+        let selectedLoadedDown = loadedDown
+        let selectedLoadedUp = loadedUp
+        var comparisons: [ServerComparison] = []
+        if mode == .multiServer, let alternate = servers.dropFirst().first {
+            loadedDown = []
+            loadedUp = []
+            onEvent(.server(alternate))
+            let alternateDown = try await measure(.download, server: alternate, policy: policy, start: start, onEvent: onEvent)
+            let alternateDownReliability = ReliabilityEngine.assess(alternateDown, policy: policy,
+                                                                    pathChanged: !networkEvents.isEmpty, connectionFailures: failures)
+            let alternateUp = try await measure(.upload, server: alternate, policy: policy, start: start, onEvent: onEvent)
+            let alternateUpReliability = ReliabilityEngine.assess(alternateUp, policy: policy,
+                                                                  pathChanged: !networkEvents.isEmpty, connectionFailures: failures)
+            comparisons.append(ServerComparison(server: alternate, downloadSamples: alternateDown,
+                                                uploadSamples: alternateUp,
+                                                downloadLoadedLatencySamples: loadedDown,
+                                                uploadLoadedLatencySamples: loadedUp,
+                                                downloadReliability: alternateDownReliability,
+                                                uploadReliability: alternateUpReliability))
+            loadedDown = selectedLoadedDown
+            loadedUp = selectedLoadedUp
+        }
         onEvent(.stage(.analysis))
-        let bytes = down.reduce(Int64(0)) { $0 + $1.bytes } + up.reduce(Int64(0)) { $0 + $1.bytes }
+        let bytes = down.reduce(Int64(0)) { $0 + $1.bytes } + up.reduce(Int64(0)) { $0 + $1.bytes } +
+            comparisons.reduce(Int64(0)) { total, comparison in
+                total + comparison.downloadSamples.reduce(Int64(0)) { $0 + $1.bytes } +
+                    comparison.uploadSamples.reduce(Int64(0)) { $0 + $1.bytes }
+            }
         let httpMetrics = await metricsCollector.store.snapshot()
         let result = SessionResult(startedAt: start, mode: mode, status: .completed, isSimulated: false,
                                    configuration: policy, estimate: estimate, actualDuration: Date().timeIntervalSince(start),
                                    actualBytes: bytes, context: context, selectedServer: server,
-                                   latencySamples: latencies, downloadLoadedLatencySamples: loadedDown,
-                                   uploadLoadedLatencySamples: loadedUp, downloadSamples: down, uploadSamples: up,
+                                   serverDiscovery: probes, serverComparisons: comparisons,
+                                   latencySamples: latencies, downloadLoadedLatencySamples: selectedLoadedDown,
+                                   uploadLoadedLatencySamples: selectedLoadedUp, downloadSamples: down, uploadSamples: up,
                                    networkEvents: networkEvents, httpMetrics: httpMetrics,
                                    downloadReliability: downReliability, uploadReliability: upReliability)
         onEvent(.finished(result))
@@ -99,7 +130,8 @@ final class LiveMeasurementProvider: MeasurementProviding {
             let url: URL
             if direction == .download {
                 guard let base = server.downloadEndpoint, var components = URLComponents(url: base, resolvingAgainstBaseURL: false) else { return }
-                components.queryItems = [URLQueryItem(name: "bytes", value: "8388608"), URLQueryItem(name: "t", value: UUID().uuidString)]
+                components.queryItems = (components.queryItems ?? []).filter { $0.name != "bytes" && $0.name != "t" } +
+                    [URLQueryItem(name: "bytes", value: "8388608"), URLQueryItem(name: "t", value: UUID().uuidString)]
                 guard let formed = components.url else { return }
                 url = formed
             } else { guard let formed = server.uploadEndpoint else { return }; url = formed }
@@ -257,25 +289,5 @@ struct NetworkContextEngine {
                                publicIPv6: publicIP?.contains(":") == true ? publicIP : nil,
                                ssid: nil,
                                note: "Public IP 由 Cloudflare trace 觀察；SSID/BSSID 沒有權限時 unavailable")
-    }
-}
-
-struct ServerDiscoveryEngine {
-    // Cloudflare's documented public speedtest endpoints; one network/provider, never label as multi-server.
-    private let candidates = [ServerDescriptor(id: "cloudflare", name: "Cloudflare Edge", city: "自動路由", provider: "Cloudflare",
-                                               downloadEndpoint: URL(string: "https://speed.cloudflare.com/__down"),
-                                               uploadEndpoint: URL(string: "https://speed.cloudflare.com/__up"),
-                                               pingEndpoint: URL(string: "https://speed.cloudflare.com/__down?bytes=0"))]
-    func discover(using session: URLSession) async throws -> [ServerDescriptor] {
-        var available: [(ServerDescriptor, Double)] = []
-        for server in candidates {
-            guard let url = server.pingEndpoint else { continue }
-            let begin = Date()
-            do {
-                let (_, response) = try await session.data(from: url)
-                if (response as? HTTPURLResponse)?.statusCode == 200 { available.append((server, Date().timeIntervalSince(begin))) }
-            } catch { continue }
-        }
-        return available.sorted { $0.1 < $1.1 }.map(\.0)
     }
 }

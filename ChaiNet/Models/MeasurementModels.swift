@@ -114,6 +114,25 @@ struct ServerDescriptor: Codable, Identifiable, Sendable {
     var pingEndpoint: URL?
 }
 
+struct ServerProbeResult: Codable, Sendable {
+    var server: ServerDescriptor
+    var attempted: Int
+    var successful: Int
+    var medianRTTMilliseconds: Double?
+    var jitterMilliseconds: Double?
+    var score: Double
+}
+
+struct ServerComparison: Codable, Sendable {
+    var server: ServerDescriptor
+    var downloadSamples: [ThroughputSample]
+    var uploadSamples: [ThroughputSample]
+    var downloadLoadedLatencySamples: [LatencySample]
+    var uploadLoadedLatencySamples: [LatencySample]
+    var downloadReliability: ReliabilityAssessment
+    var uploadReliability: ReliabilityAssessment
+}
+
 struct NetworkEvent: Codable, Sendable {
     var elapsed: Double
     var kind: String
@@ -133,6 +152,8 @@ struct SessionResult: Codable, Identifiable, Sendable {
     var actualBytes: Int64
     var context: NetworkSnapshot
     var selectedServer: ServerDescriptor?
+    var serverDiscovery: [ServerProbeResult] = []
+    var serverComparisons: [ServerComparison] = []
     var latencySamples: [LatencySample]
     var downloadLoadedLatencySamples: [LatencySample] = []
     var uploadLoadedLatencySamples: [LatencySample] = []
@@ -145,13 +166,15 @@ struct SessionResult: Codable, Identifiable, Sendable {
 
     enum CodingKeys: String, CodingKey {
         case id, startedAt, mode, status, isSimulated, configuration, estimate, actualDuration, actualBytes
-        case context, selectedServer, latencySamples, downloadLoadedLatencySamples, uploadLoadedLatencySamples
+        case context, selectedServer, serverDiscovery, serverComparisons, latencySamples, downloadLoadedLatencySamples, uploadLoadedLatencySamples
         case downloadSamples, uploadSamples, networkEvents, httpMetrics, downloadReliability, uploadReliability
     }
 
     init(id: UUID = UUID(), startedAt: Date, mode: TestMode, status: MeasurementStage, isSimulated: Bool,
          configuration: TestPolicy, estimate: Estimate, actualDuration: Double, actualBytes: Int64,
-         context: NetworkSnapshot, selectedServer: ServerDescriptor?, latencySamples: [LatencySample],
+         context: NetworkSnapshot, selectedServer: ServerDescriptor?, serverDiscovery: [ServerProbeResult] = [],
+         serverComparisons: [ServerComparison] = [],
+         latencySamples: [LatencySample],
          downloadLoadedLatencySamples: [LatencySample] = [], uploadLoadedLatencySamples: [LatencySample] = [],
          downloadSamples: [ThroughputSample], uploadSamples: [ThroughputSample], networkEvents: [NetworkEvent],
          httpMetrics: [HTTPTransactionMetric] = [], downloadReliability: ReliabilityAssessment?,
@@ -159,7 +182,9 @@ struct SessionResult: Codable, Identifiable, Sendable {
         self.id = id; self.startedAt = startedAt; self.mode = mode; self.status = status
         self.isSimulated = isSimulated; self.configuration = configuration; self.estimate = estimate
         self.actualDuration = actualDuration; self.actualBytes = actualBytes; self.context = context
-        self.selectedServer = selectedServer; self.latencySamples = latencySamples
+        self.selectedServer = selectedServer; self.serverDiscovery = serverDiscovery
+        self.serverComparisons = serverComparisons
+        self.latencySamples = latencySamples
         self.downloadLoadedLatencySamples = downloadLoadedLatencySamples
         self.uploadLoadedLatencySamples = uploadLoadedLatencySamples
         self.downloadSamples = downloadSamples; self.uploadSamples = uploadSamples
@@ -180,6 +205,8 @@ struct SessionResult: Codable, Identifiable, Sendable {
         actualBytes = try values.decode(Int64.self, forKey: .actualBytes)
         context = try values.decode(NetworkSnapshot.self, forKey: .context)
         selectedServer = try values.decodeIfPresent(ServerDescriptor.self, forKey: .selectedServer)
+        serverDiscovery = try values.decodeIfPresent([ServerProbeResult].self, forKey: .serverDiscovery) ?? []
+        serverComparisons = try values.decodeIfPresent([ServerComparison].self, forKey: .serverComparisons) ?? []
         latencySamples = try values.decode([LatencySample].self, forKey: .latencySamples)
         downloadLoadedLatencySamples = try values.decodeIfPresent([LatencySample].self, forKey: .downloadLoadedLatencySamples) ?? []
         uploadLoadedLatencySamples = try values.decodeIfPresent([LatencySample].self, forKey: .uploadLoadedLatencySamples) ?? []
@@ -194,6 +221,7 @@ struct SessionResult: Codable, Identifiable, Sendable {
 
 enum MeasurementEvent: Sendable {
     case stage(MeasurementStage)
+    case server(ServerDescriptor)
     case networkChange(NetworkEvent)
     case latency(LatencySample)
     case loadedLatency(MeasurementStage, LatencySample)

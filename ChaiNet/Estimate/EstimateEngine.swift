@@ -6,9 +6,10 @@ enum EstimateEngine {
         let latency = mode == .quick ? 3.0 : 8.0
         let discovery = mode == .quick ? 3.0 : 5.0
         let extras = mode == .advanced || mode == .multiServer ? 25.0 : mode == .full ? 12.0 : 4.0
-        let minimum = discovery + latency + policy.minimumDuration * 2 + extras
-        let expected = discovery + latency + policy.targetDuration * 2 + extras
-        let maximum = discovery + latency + policy.maximumDuration * 2 + extras
+        let directions = mode == .multiServer ? 4.0 : 2.0
+        let minimum = discovery + latency + policy.minimumDuration * directions + extras
+        let expected = discovery + latency + policy.targetDuration * directions + extras
+        let maximum = discovery + latency + policy.maximumDuration * directions + extras
         // With no history, the range is intentionally broad; Phase 2 can use a short preflight.
         let down = max(1, historicalDownloadMbps ?? preflightDownloadMbps ?? 100)
         let up = max(1, historicalUploadMbps ?? preflightDownloadMbps.map { $0 * 0.2 } ?? 30)
@@ -16,8 +17,9 @@ enum EstimateEngine {
             Int64(min(Double(Int64.max), (down + up) * 125_000 * duration * multiplier))
         }
         return Estimate(minimumSeconds: minimum, expectedSeconds: expected, maximumSeconds: maximum,
-                        minimumBytes: bytes(policy.minimumDuration, 0.4), expectedBytes: bytes(policy.targetDuration, 1),
-                        maximumBytes: bytes(policy.maximumDuration, historicalDownloadMbps == nil ? 20 : 1.8),
+                        minimumBytes: bytes(policy.minimumDuration * directions / 2, 0.4),
+                        expectedBytes: bytes(policy.targetDuration * directions / 2, 1),
+                        maximumBytes: bytes(policy.maximumDuration * directions / 2, historicalDownloadMbps == nil ? 20 : 1.8),
                         throughputSource: historicalDownloadMbps != nil ? "歷史網路量測" :
                             preflightDownloadMbps != nil ? "約一秒預探測；不是正式測速" : "沒有歷史資料；使用寬範圍假設")
     }

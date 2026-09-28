@@ -10,6 +10,7 @@ final class MeasurementCoordinator {
     private(set) var downloadLoadedLatencySamples: [LatencySample] = []
     private(set) var uploadLoadedLatencySamples: [LatencySample] = []
     private(set) var networkEvents: [NetworkEvent] = []
+    private(set) var currentServer: ServerDescriptor?
     private(set) var downloadSamples: [ThroughputSample] = []
     private(set) var uploadSamples: [ThroughputSample] = []
     private(set) var assessment: ReliabilityAssessment?
@@ -31,6 +32,7 @@ final class MeasurementCoordinator {
         downloadLoadedLatencySamples = []
         uploadLoadedLatencySamples = []
         networkEvents = []
+        currentServer = nil
         downloadSamples = []
         uploadSamples = []
         assessment = nil
@@ -55,7 +57,7 @@ final class MeasurementCoordinator {
                                                 estimate: estimate, actualDuration: elapsed, actualBytes: currentBytes,
                                                 context: NetworkSnapshot(capturedAt: startedAt ?? Date(), interface: nil,
                                                                          expensive: nil, constrained: nil, publicIPv4: nil,
-                                                                         publicIPv6: nil, ssid: nil), selectedServer: nil,
+                                                                         publicIPv6: nil, ssid: nil), selectedServer: currentServer,
                                                 latencySamples: latencySamples,
                                                 downloadLoadedLatencySamples: downloadLoadedLatencySamples,
                                                 uploadLoadedLatencySamples: uploadLoadedLatencySamples,
@@ -84,6 +86,12 @@ final class MeasurementCoordinator {
         elapsed = startedAt.map { Date().timeIntervalSince($0) } ?? 0
         switch event {
         case .stage(let value): stage = value
+        case .server(let value):
+            currentServer = value
+            downloadSamples = []
+            uploadSamples = []
+            downloadLoadedLatencySamples = []
+            uploadLoadedLatencySamples = []
         case .networkChange(let value): networkEvents.append(value)
         case .latency(let value): latencySamples.append(value)
         case .loadedLatency(let direction, let value):

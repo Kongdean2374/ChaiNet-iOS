@@ -72,6 +72,14 @@ struct HistoryDetailView: View {
                             .foregroundStyle(.orange)
                     }
                     Text("預估：\(Int(result.estimate.minimumSeconds))～\(Int(result.estimate.maximumSeconds)) 秒")
+                    if !result.serverDiscovery.isEmpty {
+                        GroupBox("伺服器探測") {
+                            ForEach(result.serverDiscovery, id: \.server.id) { item in
+                                Text("\(item.server.name)：\(item.successful)/\(item.attempted) 成功，RTT \(item.medianRTTMilliseconds.map { Int($0).description } ?? "unavailable") ms")
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                            }
+                        }
+                    }
                     Text("HTTP 延遲：\(Int(StatisticsEngine.median(result.latencySamples.compactMap(\.milliseconds)))) ms")
                     if !result.downloadLoadedLatencySamples.isEmpty {
                         Text("下載負載延遲：\(Int(StatisticsEngine.median(result.downloadLoadedLatencySamples.compactMap(\.milliseconds)))) ms")
@@ -118,6 +126,16 @@ struct HistoryDetailView: View {
                     if !result.latencySamples.isEmpty { LatencyChart(title: "閒置 HTTP 延遲", samples: result.latencySamples) }
                     if !result.downloadLoadedLatencySamples.isEmpty { LatencyChart(title: "下載負載延遲", samples: result.downloadLoadedLatencySamples) }
                     if !result.uploadLoadedLatencySamples.isEmpty { LatencyChart(title: "上傳負載延遲", samples: result.uploadLoadedLatencySamples) }
+                    ForEach(result.serverComparisons, id: \.server.id) { comparison in
+                        GroupBox("比較節點：\(comparison.server.name)") {
+                            VStack(alignment: .leading) {
+                                Text("下載平均 \(Int(StatisticsEngine.mean(comparison.downloadSamples.map(\.mbps)))) Mbps")
+                                Text("上傳平均 \(Int(StatisticsEngine.mean(comparison.uploadSamples.map(\.mbps)))) Mbps")
+                                ThroughputChart(title: "\(comparison.server.name) 下載", samples: comparison.downloadSamples)
+                                ThroughputChart(title: "\(comparison.server.name) 上傳", samples: comparison.uploadSamples)
+                            }
+                        }
+                    }
                     Toggle("匯出敏感網路資訊", isOn: $includeSensitiveNetworkInformation)
                     ShareLink("匯出 JSON", item: ExportEngine.file(result, includeSensitive: includeSensitiveNetworkInformation))
                     ShareLink("匯出 Raw CSV", item: ExportEngine.csvFile(result))

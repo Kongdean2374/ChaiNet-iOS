@@ -10,6 +10,7 @@ struct HomeView: View {
     @State private var configuredDuration = 40
     @State private var configuredMaxStreams = 16
     @State private var preflightDownloadMbps: Double?
+    @AppStorage("serverManifestURL") private var serverManifestURL = ""
 
     private var selectedPolicy: TestPolicy {
         var policy = TestPolicy.forMode(selectedMode)
@@ -31,6 +32,14 @@ struct HomeView: View {
                         Picker("測試模式", selection: $selectedMode) {
                             ForEach(TestMode.allCases) { mode in Text(mode.title).tag(mode) }
                         }.pickerStyle(.menu)
+                        TextField("額外伺服器清單 HTTPS URL（選填）", text: $serverManifestURL)
+                            .textInputAutocapitalization(.never)
+                            .keyboardType(.URL)
+                            .autocorrectionDisabled()
+                        if selectedMode == .multiServer && serverManifestURL.isEmpty {
+                            Text("多伺服器比較需要至少兩個可探測節點；目前內建只有一個。")
+                                .font(.caption).foregroundStyle(.orange)
+                        }
                         if selectedMode == .stress || selectedMode == .custom {
                             Stepper("每方向目標：\(configuredDuration) 秒", value: $configuredDuration, in: 10...180, step: 5)
                             Stepper("最多 \(configuredMaxStreams) 條連線", value: $configuredMaxStreams, in: 1...32)
@@ -52,6 +61,7 @@ struct HomeView: View {
                         if coordinator.isRunning {
                             VStack(alignment: .leading) {
                                 Text("目前階段：\(coordinator.stage.title)")
+                                if let server = coordinator.currentServer { Text("伺服器：\(server.name)") }
                                 Text("測速傳輸資料量：\(formatBytes(coordinator.currentBytes))")
                                 if let transition = coordinator.networkEvents.last {
                                     Text("網路切換：\(transition.oldPath ?? "未知") → \(transition.newPath ?? "未知")")
@@ -69,7 +79,7 @@ struct HomeView: View {
                                 coordinator.start(mode: selectedMode, context: modelContext,
                                                   policy: selectedPolicy,
                                                   preflightDownloadMbps: preflightDownloadMbps,
-                                                  provider: LiveMeasurementProvider())
+                                                  provider: LiveMeasurementProvider(manifestURL: URL(string: serverManifestURL)))
                             }
                                 .buttonStyle(.borderedProminent)
                         }

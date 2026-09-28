@@ -88,4 +88,14 @@ final class CoreTests: XCTestCase {
         XCTAssertTrue(decoded.httpMetrics.isEmpty)
         XCTAssertEqual(AnalysisEngine.analyze(decoded).uploadCongestion.result, "樣本不足")
     }
+
+    func testServerManifestRequiresHTTPS() {
+        let valid = ServerDiscoveryEngine.builtIn
+        XCTAssertTrue(ServerDiscoveryEngine.isUsable(valid))
+        var invalid = valid
+        invalid.uploadEndpoint = URL(string: "http://example.com/__up")
+        XCTAssertFalse(ServerDiscoveryEngine.isUsable(invalid))
+        invalid.uploadEndpoint = nil
+        XCTAssertFalse(ServerDiscoveryEngine.isUsable(invalid))
+    }
 }
