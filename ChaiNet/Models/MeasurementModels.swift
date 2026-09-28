@@ -138,7 +138,7 @@ struct NetworkSnapshot: Codable, Sendable {
     var publicIPv4: String?
     var publicIPv6: String?
     var ssid: String?
-    var note: String = "Phase 1: 未啟用真實網路探測"
+    var note: String = "部分網路識別資訊需系統授權，無法取得時標示 unavailable。"
 }
 
 struct ServerDescriptor: Codable, Identifiable, Sendable {

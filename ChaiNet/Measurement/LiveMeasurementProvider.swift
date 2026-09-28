@@ -86,6 +86,8 @@ final class LiveMeasurementProvider: MeasurementProviding {
                                                                   pathChanged: !networkEvents.isEmpty, connectionFailures: failures)
             comparisons.append(ServerComparison(server: alternate, downloadSamples: alternateDown,
                                                 uploadSamples: alternateUp,
+                                                downloadStatistics: StatisticsEngine.throughput(alternateDown),
+                                                uploadStatistics: StatisticsEngine.throughput(alternateUp),
                                                 downloadLoadedLatencySamples: loadedDown,
                                                 uploadLoadedLatencySamples: loadedUp,
                                                 downloadReliability: alternateDownReliability,
