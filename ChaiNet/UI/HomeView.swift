@@ -46,7 +46,7 @@ struct HomeView: View {
                         if coordinator.isRunning {
                             VStack(alignment: .leading) {
                                 Text("目前階段：\(coordinator.stage.title)")
-                                Text("已用流量：\(formatBytes(coordinator.currentBytes))")
+                                Text("測速傳輸資料量：\(formatBytes(coordinator.currentBytes))")
                                 if let transition = coordinator.networkEvents.last {
                                     Text("網路切換：\(transition.oldPath ?? "未知") → \(transition.newPath ?? "未知")")
                                         .foregroundStyle(.orange)

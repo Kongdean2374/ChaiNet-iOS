@@ -67,4 +67,22 @@ final class CoreTests: XCTestCase {
         let comparison = HistoricalBaselineEngine.compare(current: current, history: [session(100), session(100), session(100)])
         XCTAssertEqual(comparison?.downloadDeviationPercent ?? 0, -50, accuracy: 0.001)
     }
+
+    func testPreviousSessionSchemaCanBeRead() throws {
+        let policy = TestPolicy.forMode(.quick)
+        let session = SessionResult(startedAt: Date(), mode: .quick, status: .completed, isSimulated: true,
+                                    configuration: policy, estimate: EstimateEngine.estimate(mode: .quick, policy: policy),
+                                    actualDuration: 1, actualBytes: 0,
+                                    context: NetworkSnapshot(capturedAt: Date(), interface: nil, expensive: nil,
+                                                             constrained: nil, publicIPv4: nil, publicIPv6: nil, ssid: nil),
+                                    selectedServer: nil, latencySamples: [], downloadSamples: [], uploadSamples: [],
+                                    networkEvents: [], downloadReliability: nil, uploadReliability: nil)
+        var json = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(session)) as? [String: Any])
+        json.removeValue(forKey: "downloadLoadedLatencySamples")
+        json.removeValue(forKey: "uploadLoadedLatencySamples")
+        json.removeValue(forKey: "httpMetrics")
+        let decoded = try JSONDecoder().decode(SessionResult.self, from: JSONSerialization.data(withJSONObject: json))
+        XCTAssertTrue(decoded.downloadLoadedLatencySamples.isEmpty)
+        XCTAssertTrue(decoded.httpMetrics.isEmpty)
+    }
 }

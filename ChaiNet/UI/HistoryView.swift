@@ -63,7 +63,9 @@ struct HistoryDetailView: View {
             if let result = records.first(where: { $0.id == id })?.result {
                 VStack(alignment: .leading, spacing: 18) {
                     Text(result.isSimulated ? "模擬測試" : "真實測試").font(.headline)
-                    Text("流量：\(formatBytes(result.actualBytes))；時間：\(Int(result.actualDuration)) 秒")
+                    Text("測速傳輸資料量：\(formatBytes(result.actualBytes))；時間：\(Int(result.actualDuration)) 秒")
+                    Text("不含 HTTP/TLS 協定開銷及少量探測請求；不是電信帳單流量。")
+                        .font(.caption).foregroundStyle(.secondary)
                     ForEach(result.networkEvents.indices, id: \.self) { index in
                         let event = result.networkEvents[index]
                         Text("\(Int(event.elapsed)) 秒：\(event.oldPath ?? "未知") → \(event.newPath ?? "未知")")

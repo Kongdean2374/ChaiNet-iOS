@@ -142,6 +142,54 @@ struct SessionResult: Codable, Identifiable, Sendable {
     var httpMetrics: [HTTPTransactionMetric] = []
     var downloadReliability: ReliabilityAssessment?
     var uploadReliability: ReliabilityAssessment?
+
+    enum CodingKeys: String, CodingKey {
+        case id, startedAt, mode, status, isSimulated, configuration, estimate, actualDuration, actualBytes
+        case context, selectedServer, latencySamples, downloadLoadedLatencySamples, uploadLoadedLatencySamples
+        case downloadSamples, uploadSamples, networkEvents, httpMetrics, downloadReliability, uploadReliability
+    }
+
+    init(id: UUID = UUID(), startedAt: Date, mode: TestMode, status: MeasurementStage, isSimulated: Bool,
+         configuration: TestPolicy, estimate: Estimate, actualDuration: Double, actualBytes: Int64,
+         context: NetworkSnapshot, selectedServer: ServerDescriptor?, latencySamples: [LatencySample],
+         downloadLoadedLatencySamples: [LatencySample] = [], uploadLoadedLatencySamples: [LatencySample] = [],
+         downloadSamples: [ThroughputSample], uploadSamples: [ThroughputSample], networkEvents: [NetworkEvent],
+         httpMetrics: [HTTPTransactionMetric] = [], downloadReliability: ReliabilityAssessment?,
+         uploadReliability: ReliabilityAssessment?) {
+        self.id = id; self.startedAt = startedAt; self.mode = mode; self.status = status
+        self.isSimulated = isSimulated; self.configuration = configuration; self.estimate = estimate
+        self.actualDuration = actualDuration; self.actualBytes = actualBytes; self.context = context
+        self.selectedServer = selectedServer; self.latencySamples = latencySamples
+        self.downloadLoadedLatencySamples = downloadLoadedLatencySamples
+        self.uploadLoadedLatencySamples = uploadLoadedLatencySamples
+        self.downloadSamples = downloadSamples; self.uploadSamples = uploadSamples
+        self.networkEvents = networkEvents; self.httpMetrics = httpMetrics
+        self.downloadReliability = downloadReliability; self.uploadReliability = uploadReliability
+    }
+
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        id = try values.decode(UUID.self, forKey: .id)
+        startedAt = try values.decode(Date.self, forKey: .startedAt)
+        mode = try values.decode(TestMode.self, forKey: .mode)
+        status = try values.decode(MeasurementStage.self, forKey: .status)
+        isSimulated = try values.decode(Bool.self, forKey: .isSimulated)
+        configuration = try values.decode(TestPolicy.self, forKey: .configuration)
+        estimate = try values.decode(Estimate.self, forKey: .estimate)
+        actualDuration = try values.decode(Double.self, forKey: .actualDuration)
+        actualBytes = try values.decode(Int64.self, forKey: .actualBytes)
+        context = try values.decode(NetworkSnapshot.self, forKey: .context)
+        selectedServer = try values.decodeIfPresent(ServerDescriptor.self, forKey: .selectedServer)
+        latencySamples = try values.decode([LatencySample].self, forKey: .latencySamples)
+        downloadLoadedLatencySamples = try values.decodeIfPresent([LatencySample].self, forKey: .downloadLoadedLatencySamples) ?? []
+        uploadLoadedLatencySamples = try values.decodeIfPresent([LatencySample].self, forKey: .uploadLoadedLatencySamples) ?? []
+        downloadSamples = try values.decode([ThroughputSample].self, forKey: .downloadSamples)
+        uploadSamples = try values.decode([ThroughputSample].self, forKey: .uploadSamples)
+        networkEvents = try values.decodeIfPresent([NetworkEvent].self, forKey: .networkEvents) ?? []
+        httpMetrics = try values.decodeIfPresent([HTTPTransactionMetric].self, forKey: .httpMetrics) ?? []
+        downloadReliability = try values.decodeIfPresent(ReliabilityAssessment.self, forKey: .downloadReliability)
+        uploadReliability = try values.decodeIfPresent(ReliabilityAssessment.self, forKey: .uploadReliability)
+    }
 }
 
 enum MeasurementEvent: Sendable {
