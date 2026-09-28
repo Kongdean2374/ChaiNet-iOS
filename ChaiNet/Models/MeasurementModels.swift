@@ -146,6 +146,7 @@ struct SessionResult: Codable, Identifiable, Sendable {
 
 enum MeasurementEvent: Sendable {
     case stage(MeasurementStage)
+    case networkChange(NetworkEvent)
     case latency(LatencySample)
     case loadedLatency(MeasurementStage, LatencySample)
     case throughput(MeasurementStage, ThroughputSample, ReliabilityAssessment)

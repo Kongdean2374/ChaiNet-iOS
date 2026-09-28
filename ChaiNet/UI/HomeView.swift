@@ -47,6 +47,10 @@ struct HomeView: View {
                             VStack(alignment: .leading) {
                                 Text("目前階段：\(coordinator.stage.title)")
                                 Text("已用流量：\(formatBytes(coordinator.currentBytes))")
+                                if let transition = coordinator.networkEvents.last {
+                                    Text("網路切換：\(transition.oldPath ?? "未知") → \(transition.newPath ?? "未知")")
+                                        .foregroundStyle(.orange)
+                                }
                                 if let confidence = coordinator.assessment {
                                     Text("量測可信度：\(confidence.state.rawValue) (\(Int(confidence.score)))")
                                 }
@@ -63,10 +67,10 @@ struct HomeView: View {
                         }
                         if let error = coordinator.errorMessage { Text(error).foregroundStyle(.red) }
                         if !coordinator.downloadSamples.isEmpty {
-                            ThroughputChart(title: "下載", samples: coordinator.downloadSamples)
+                            ThroughputChart(title: "下載", samples: coordinator.downloadSamples, networkEvents: coordinator.networkEvents)
                         }
                         if !coordinator.uploadSamples.isEmpty {
-                            ThroughputChart(title: "上傳", samples: coordinator.uploadSamples)
+                            ThroughputChart(title: "上傳", samples: coordinator.uploadSamples, networkEvents: coordinator.networkEvents)
                         }
                         if !coordinator.latencySamples.isEmpty {
                             LatencyChart(title: "閒置 HTTP 延遲", samples: coordinator.latencySamples)
@@ -99,17 +103,30 @@ func formatBytes(_ bytes: Int64) -> String {
 struct ThroughputChart: View {
     let title: String
     let samples: [ThroughputSample]
+    var networkEvents: [NetworkEvent] = []
     @State private var scale = ChartScaleEngine()
     @State private var range: ClosedRange<Double> = 0...10
     var body: some View {
         VStack(alignment: .leading) {
             Text(title).font(.headline)
-            Chart(samples) { sample in
-                LineMark(x: .value("秒", sample.elapsed), y: .value("Mbps", sample.mbps))
+            Chart {
+                ForEach(samples) { sample in
+                    LineMark(x: .value("秒", sample.elapsed), y: .value("Mbps", sample.mbps))
+                }
+                ForEach(networkEvents.indices, id: \.self) { index in
+                    RuleMark(x: .value("切換", networkEvents[index].elapsed))
+                        .foregroundStyle(.orange)
+                }
             }
             .chartXScale(domain: 0...max(1, samples.last?.elapsed ?? 1))
             .chartYScale(domain: range)
             .frame(height: 180)
+        }
+        .overlay(alignment: .bottomTrailing) {
+            if !networkEvents.isEmpty {
+                Label("網路切換 \(networkEvents.count) 次", systemImage: "arrow.triangle.branch")
+                    .font(.caption2).foregroundStyle(.orange)
+            }
         }
         .onAppear { refreshScale() }
         .onChange(of: samples.count) { _, _ in refreshScale() }

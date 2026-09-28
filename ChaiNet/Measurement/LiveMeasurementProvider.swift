@@ -12,10 +12,17 @@ final class LiveMeasurementProvider: MeasurementProviding {
     private var measurementGeneration = 0
     private var loadedDown: [LatencySample] = []
     private var loadedUp: [LatencySample] = []
+    private var pathMonitor: NWPathMonitor?
+    private var lastPath: String?
+    private var networkEvents: [NetworkEvent] = []
 
     func run(mode: TestMode, policy: TestPolicy, estimate: Estimate,
              onEvent: @escaping @MainActor (MeasurementEvent) -> Void) async throws -> SessionResult {
         let start = Date()
+        networkEvents = []
+        lastPath = nil
+        loadedDown = []
+        loadedUp = []
         let configuration = URLSessionConfiguration.ephemeral
         configuration.waitsForConnectivity = false
         configuration.timeoutIntervalForRequest = 15
@@ -23,7 +30,11 @@ final class LiveMeasurementProvider: MeasurementProviding {
         let metricsCollector = HTTPMetricsCollector()
         let session = URLSession(configuration: configuration, delegate: metricsCollector, delegateQueue: nil)
         self.session = session
-        defer { accepting = false; tasks.forEach { $0.cancel() }; session.invalidateAndCancel(); self.session = nil; tasks = [] }
+        observePath(since: start, onEvent: onEvent)
+        defer {
+            pathMonitor?.cancel(); pathMonitor = nil
+            accepting = false; tasks.forEach { $0.cancel() }; session.invalidateAndCancel(); self.session = nil; tasks = []
+        }
         onEvent(.stage(.discovery))
         let servers = try await ServerDiscoveryEngine().discover(using: session)
         guard let server = servers.first else { throw MeasurementError.noServer }
@@ -51,9 +62,11 @@ final class LiveMeasurementProvider: MeasurementProviding {
             if index < 29 { try await Task.sleep(for: .milliseconds(80)) }
         }
         let down = try await measure(.download, server: server, policy: policy, start: start, onEvent: onEvent)
-        let downReliability = ReliabilityEngine.assess(down, policy: policy, connectionFailures: failures)
+        let downReliability = ReliabilityEngine.assess(down, policy: policy,
+                                                       pathChanged: !networkEvents.isEmpty, connectionFailures: failures)
         let up = try await measure(.upload, server: server, policy: policy, start: start, onEvent: onEvent)
-        let upReliability = ReliabilityEngine.assess(up, policy: policy, connectionFailures: failures)
+        let upReliability = ReliabilityEngine.assess(up, policy: policy,
+                                                     pathChanged: !networkEvents.isEmpty, connectionFailures: failures)
         onEvent(.stage(.analysis))
         let bytes = down.reduce(Int64(0)) { $0 + $1.bytes } + up.reduce(Int64(0)) { $0 + $1.bytes }
         let httpMetrics = await metricsCollector.store.snapshot()
@@ -62,7 +75,7 @@ final class LiveMeasurementProvider: MeasurementProviding {
                                    actualBytes: bytes, context: context, selectedServer: server,
                                    latencySamples: latencies, downloadLoadedLatencySamples: loadedDown,
                                    uploadLoadedLatencySamples: loadedUp, downloadSamples: down, uploadSamples: up,
-                                   networkEvents: [], httpMetrics: httpMetrics,
+                                   networkEvents: networkEvents, httpMetrics: httpMetrics,
                                    downloadReliability: downReliability, uploadReliability: upReliability)
         onEvent(.finished(result))
         return result
@@ -132,7 +145,8 @@ final class LiveMeasurementProvider: MeasurementProviding {
             let sample = ThroughputSample(elapsed: Date().timeIntervalSince(start), mbps: Double(delta) * 8 / 200_000,
                                           bytes: delta, activeStreams: tasks.filter { $0.state == .running }.count)
             samples.append(sample)
-            let assessment = ReliabilityEngine.assess(samples, policy: policy, rampUpComplete: elapsed >= 3, connectionFailures: failures)
+            let assessment = ReliabilityEngine.assess(samples, policy: policy, rampUpComplete: elapsed >= 3,
+                                                       pathChanged: !networkEvents.isEmpty, connectionFailures: failures)
             onEvent(.throughput(direction, sample, assessment))
             if samples.count.isMultiple(of: 2), let ping = server.pingEndpoint {
                 let probe = Task { @MainActor [weak self] in
@@ -184,6 +198,28 @@ final class LiveMeasurementProvider: MeasurementProviding {
         guard var components = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return url }
         components.queryItems = (components.queryItems ?? []) + [URLQueryItem(name: "t", value: UUID().uuidString)]
         return components.url ?? url
+    }
+
+    private func observePath(since start: Date, onEvent: @escaping @MainActor (MeasurementEvent) -> Void) {
+        let monitor = NWPathMonitor()
+        monitor.pathUpdateHandler = { [weak self] path in
+            let name = path.status != .satisfied ? "Offline" :
+                path.usesInterfaceType(.wifi) ? "Wi-Fi" :
+                path.usesInterfaceType(.cellular) ? "Cellular" :
+                path.usesInterfaceType(.wiredEthernet) ? "Ethernet" : "Other"
+            Task { @MainActor [weak self] in
+                guard let self, self.pathMonitor != nil else { return }
+                if let old = self.lastPath, old != name {
+                    let event = NetworkEvent(elapsed: Date().timeIntervalSince(start), kind: "pathChange",
+                                             oldPath: old, newPath: name)
+                    self.networkEvents.append(event)
+                    onEvent(.networkChange(event))
+                }
+                self.lastPath = name
+            }
+        }
+        monitor.start(queue: DispatchQueue(label: "cc.chaihome.path-events"))
+        pathMonitor = monitor
     }
 }
 

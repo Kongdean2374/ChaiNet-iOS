@@ -9,6 +9,7 @@ final class MeasurementCoordinator {
     private(set) var latencySamples: [LatencySample] = []
     private(set) var downloadLoadedLatencySamples: [LatencySample] = []
     private(set) var uploadLoadedLatencySamples: [LatencySample] = []
+    private(set) var networkEvents: [NetworkEvent] = []
     private(set) var downloadSamples: [ThroughputSample] = []
     private(set) var uploadSamples: [ThroughputSample] = []
     private(set) var assessment: ReliabilityAssessment?
@@ -29,6 +30,7 @@ final class MeasurementCoordinator {
         latencySamples = []
         downloadLoadedLatencySamples = []
         uploadLoadedLatencySamples = []
+        networkEvents = []
         downloadSamples = []
         uploadSamples = []
         assessment = nil
@@ -57,7 +59,7 @@ final class MeasurementCoordinator {
                                                 downloadLoadedLatencySamples: downloadLoadedLatencySamples,
                                                 uploadLoadedLatencySamples: uploadLoadedLatencySamples,
                                                 downloadSamples: downloadSamples, uploadSamples: uploadSamples,
-                                                networkEvents: [],
+                                                networkEvents: networkEvents,
                                                 downloadReliability: nil, uploadReliability: nil)
                     do { try context.insertAndSave(partial); result = partial }
                     catch { errorMessage = "已取消，但儲存部分資料失敗：\(error.localizedDescription)" }
@@ -81,6 +83,7 @@ final class MeasurementCoordinator {
         elapsed = startedAt.map { Date().timeIntervalSince($0) } ?? 0
         switch event {
         case .stage(let value): stage = value
+        case .networkChange(let value): networkEvents.append(value)
         case .latency(let value): latencySamples.append(value)
         case .loadedLatency(let direction, let value):
             if direction == .download { downloadLoadedLatencySamples.append(value) }

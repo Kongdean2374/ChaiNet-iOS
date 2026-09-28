@@ -4,7 +4,7 @@ The workspace started empty; there was no existing iOS project or repository to 
 
 ## State machine
 
-`idle → discovery → latency → download → upload → analysis → completed`; cancellation and errors lead to `cancelled` or `failed`. HTTP latency probes run concurrently during each throughput stage. DNS diagnostics and path transition capture remain unavailable, so it must not classify IP packet loss. Loaded HTTP latency deltas are evidence of congestion only for the tested server path.
+`idle → discovery → latency → download → upload → analysis → completed`; cancellation and errors lead to `cancelled` or `failed`. HTTP latency probes run concurrently during each throughput stage. `NWPathMonitor` records observed interface changes. DNS timing comes from `URLSessionTaskMetrics` only when an actual lookup occurs; a reused connection yields unavailable. HTTP failures must not be classified as IP packet loss. Loaded HTTP latency deltas are evidence of congestion only for the tested server path.
 
 ## Algorithms
 

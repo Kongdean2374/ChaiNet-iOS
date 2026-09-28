@@ -63,6 +63,11 @@ struct HistoryDetailView: View {
                 VStack(alignment: .leading, spacing: 18) {
                     Text(result.isSimulated ? "模擬測試" : "真實測試").font(.headline)
                     Text("流量：\(formatBytes(result.actualBytes))；時間：\(Int(result.actualDuration)) 秒")
+                    ForEach(result.networkEvents.indices, id: \.self) { index in
+                        let event = result.networkEvents[index]
+                        Text("\(Int(event.elapsed)) 秒：\(event.oldPath ?? "未知") → \(event.newPath ?? "未知")")
+                            .foregroundStyle(.orange)
+                    }
                     Text("預估：\(Int(result.estimate.minimumSeconds))～\(Int(result.estimate.maximumSeconds)) 秒")
                     Text("HTTP 延遲：\(Int(StatisticsEngine.median(result.latencySamples.compactMap(\.milliseconds)))) ms")
                     if !result.downloadLoadedLatencySamples.isEmpty {
@@ -101,8 +106,8 @@ struct HistoryDetailView: View {
                         Text("網路識別資訊不足或相符測試少於三次，暫無可信的歷史基準。")
                             .font(.caption).foregroundStyle(.secondary)
                     }
-                    if !result.downloadSamples.isEmpty { ThroughputChart(title: "下載", samples: result.downloadSamples) }
-                    if !result.uploadSamples.isEmpty { ThroughputChart(title: "上傳", samples: result.uploadSamples) }
+                    if !result.downloadSamples.isEmpty { ThroughputChart(title: "下載", samples: result.downloadSamples, networkEvents: result.networkEvents) }
+                    if !result.uploadSamples.isEmpty { ThroughputChart(title: "上傳", samples: result.uploadSamples, networkEvents: result.networkEvents) }
                     if !result.latencySamples.isEmpty { LatencyChart(title: "閒置 HTTP 延遲", samples: result.latencySamples) }
                     if !result.downloadLoadedLatencySamples.isEmpty { LatencyChart(title: "下載負載延遲", samples: result.downloadLoadedLatencySamples) }
                     if !result.uploadLoadedLatencySamples.isEmpty { LatencyChart(title: "上傳負載延遲", samples: result.uploadLoadedLatencySamples) }
