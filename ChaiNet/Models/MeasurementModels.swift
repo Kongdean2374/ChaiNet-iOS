@@ -139,6 +139,7 @@ struct SessionResult: Codable, Identifiable, Sendable {
     var downloadSamples: [ThroughputSample]
     var uploadSamples: [ThroughputSample]
     var networkEvents: [NetworkEvent]
+    var httpMetrics: [HTTPTransactionMetric] = []
     var downloadReliability: ReliabilityAssessment?
     var uploadReliability: ReliabilityAssessment?
 }

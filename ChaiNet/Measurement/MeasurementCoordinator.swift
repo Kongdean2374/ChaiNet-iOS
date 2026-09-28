@@ -20,7 +20,8 @@ final class MeasurementCoordinator {
     private var startedAt: Date?
     var isRunning: Bool { task != nil }
 
-    func start(mode: TestMode, context: ModelContext, provider: any MeasurementProviding) {
+    func start(mode: TestMode, context: ModelContext, policy selectedPolicy: TestPolicy? = nil,
+               provider: any MeasurementProviding) {
         guard task == nil else { return }
         stage = .idle
         result = nil
@@ -34,7 +35,7 @@ final class MeasurementCoordinator {
         currentBytes = 0
         elapsed = 0
         startedAt = Date()
-        let policy = TestPolicy.forMode(mode)
+        let policy = selectedPolicy ?? TestPolicy.forMode(mode)
         let estimate = EstimateEngine.estimate(mode: mode, policy: policy)
         task = Task { @MainActor in
             do {

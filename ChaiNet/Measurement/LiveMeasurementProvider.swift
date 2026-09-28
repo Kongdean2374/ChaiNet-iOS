@@ -19,7 +19,8 @@ final class LiveMeasurementProvider: MeasurementProviding {
         configuration.waitsForConnectivity = false
         configuration.timeoutIntervalForRequest = 15
         configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
-        let session = URLSession(configuration: configuration)
+        let metricsCollector = HTTPMetricsCollector()
+        let session = URLSession(configuration: configuration, delegate: metricsCollector, delegateQueue: nil)
         self.session = session
         defer { accepting = false; tasks.forEach { $0.cancel() }; session.invalidateAndCancel(); self.session = nil; tasks = [] }
         onEvent(.stage(.discovery))
@@ -54,12 +55,14 @@ final class LiveMeasurementProvider: MeasurementProviding {
         let upReliability = ReliabilityEngine.assess(up, policy: policy, connectionFailures: failures)
         onEvent(.stage(.analysis))
         let bytes = down.reduce(Int64(0)) { $0 + $1.bytes } + up.reduce(Int64(0)) { $0 + $1.bytes }
+        let httpMetrics = await metricsCollector.store.snapshot()
         let result = SessionResult(startedAt: start, mode: mode, status: .completed, isSimulated: false,
                                    configuration: policy, estimate: estimate, actualDuration: Date().timeIntervalSince(start),
                                    actualBytes: bytes, context: context, selectedServer: server,
                                    latencySamples: latencies, downloadLoadedLatencySamples: loadedDown,
                                    uploadLoadedLatencySamples: loadedUp, downloadSamples: down, uploadSamples: up,
-                                   networkEvents: [], downloadReliability: downReliability, uploadReliability: upReliability)
+                                   networkEvents: [], httpMetrics: httpMetrics,
+                                   downloadReliability: downReliability, uploadReliability: upReliability)
         onEvent(.finished(result))
         return result
     }

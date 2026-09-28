@@ -50,6 +50,14 @@ struct HistoryDetailView: View {
                     if !result.uploadLoadedLatencySamples.isEmpty {
                         Text("上傳負載延遲：\(Int(StatisticsEngine.median(result.uploadLoadedLatencySamples.compactMap(\.milliseconds)))) ms")
                     }
+                    if let dns = result.httpMetrics.compactMap(\.dnsMilliseconds).first {
+                        Text("DNS：\(dns.formatted(.number.precision(.fractionLength(1)))) ms")
+                    } else {
+                        Text("DNS：unavailable（連線可能重用或系統快取）").foregroundStyle(.secondary)
+                    }
+                    if let protocolName = result.httpMetrics.compactMap(\.networkProtocol).first {
+                        Text("協定：\(protocolName)")
+                    }
                     let analysis = AnalysisEngine.analyze(result)
                     GroupBox("網路分析") {
                         VStack(alignment: .leading, spacing: 8) {

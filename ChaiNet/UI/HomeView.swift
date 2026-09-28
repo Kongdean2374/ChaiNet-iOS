@@ -7,6 +7,19 @@ struct HomeView: View {
     @Environment(\.scenePhase) private var scenePhase
     @State private var coordinator = MeasurementCoordinator()
     @State private var selectedMode: TestMode = .quick
+    @State private var configuredDuration = 40
+    @State private var configuredMaxStreams = 16
+
+    private var selectedPolicy: TestPolicy {
+        var policy = TestPolicy.forMode(selectedMode)
+        if selectedMode == .stress || selectedMode == .custom {
+            policy.minimumDuration = min(policy.minimumDuration, Double(configuredDuration))
+            policy.targetDuration = Double(configuredDuration)
+            policy.maximumDuration = Double(configuredDuration + 20)
+            policy.maxStreams = configuredMaxStreams
+        }
+        return policy
+    }
 
     var body: some View {
         TabView {
@@ -17,7 +30,11 @@ struct HomeView: View {
                         Picker("測試模式", selection: $selectedMode) {
                             ForEach(TestMode.allCases) { mode in Text(mode.title).tag(mode) }
                         }.pickerStyle(.menu)
-                        let estimate = EstimateEngine.estimate(mode: selectedMode, policy: .forMode(selectedMode))
+                        if selectedMode == .stress || selectedMode == .custom {
+                            Stepper("每方向目標：\(configuredDuration) 秒", value: $configuredDuration, in: 10...180, step: 5)
+                            Stepper("最多 \(configuredMaxStreams) 條連線", value: $configuredMaxStreams, in: 1...32)
+                        }
+                        let estimate = EstimateEngine.estimate(mode: selectedMode, policy: selectedPolicy)
                         GroupBox("測試前預估") {
                             VStack(alignment: .leading, spacing: 8) {
                                 Text("時間 \(Int(estimate.minimumSeconds))～\(Int(estimate.maximumSeconds)) 秒")
@@ -38,7 +55,10 @@ struct HomeView: View {
                                 .disabled(coordinator.stage == .cancelled)
                                 .buttonStyle(.bordered)
                         } else {
-                            Button("開始測試") { coordinator.start(mode: selectedMode, context: modelContext, provider: LiveMeasurementProvider()) }
+                            Button("開始測試") {
+                                coordinator.start(mode: selectedMode, context: modelContext,
+                                                  policy: selectedPolicy, provider: LiveMeasurementProvider())
+                            }
                                 .buttonStyle(.borderedProminent)
                         }
                         if let error = coordinator.errorMessage { Text(error).foregroundStyle(.red) }
