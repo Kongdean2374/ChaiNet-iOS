@@ -168,11 +168,11 @@ final class MetricsStore {
                 guard let start, let end else { return nil }
                 return end.timeIntervalSince(start) * 1000
             }
-            if let v = ms(tx.domainLookupStart, tx.domainLookupEnd) { entry.dns.append(v) }
-            if let v = ms(tx.connectStart, tx.connectEnd) { entry.tcp.append(v) }
-            if let v = ms(tx.secureConnectionStart, tx.secureConnectionEnd) { entry.tls.append(v) }
-            if let v = ms(tx.requestStart, tx.responseStart) { entry.ttfb.append(v) }
-            if let v = ms(tx.requestStart, tx.responseEnd) { entry.total.append(v) }
+            if let v = ms(tx.domainLookupStartDate, tx.domainLookupEndDate) { entry.dns.append(v) }
+            if let v = ms(tx.connectStartDate, tx.connectEndDate) { entry.tcp.append(v) }
+            if let v = ms(tx.secureConnectionStartDate, tx.secureConnectionEndDate) { entry.tls.append(v) }
+            if let v = ms(tx.requestStartDate, tx.responseStartDate) { entry.ttfb.append(v) }
+            if let v = ms(tx.requestStartDate, tx.responseEndDate) { entry.total.append(v) }
             if let p = tx.networkProtocolName { entry.protocols.append(p) }
         }
         entries[key] = entry
