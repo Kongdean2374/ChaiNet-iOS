@@ -3,14 +3,29 @@ import Foundation
 /// 量測階段。rawValue 用於 CSV 的 phase 欄位。
 enum TestPhase: String, Codable, CaseIterable {
     case idle = "Idle"
+    case singleDownload = "SingleDownload"
+    case singleUpload = "SingleUpload"
     case download = "Download"
     case upload = "Upload"
 
     var displayName: String {
         switch self {
         case .idle: return "閒置延遲"
+        case .singleDownload: return "單流下載"
+        case .singleUpload: return "單流上傳"
         case .download: return "下載飽和"
         case .upload: return "上傳飽和"
+        }
+    }
+
+    /// 流程中的順序（即時畫面的階段指示用）
+    var order: Int {
+        switch self {
+        case .idle: return 0
+        case .singleDownload: return 1
+        case .singleUpload: return 2
+        case .download: return 3
+        case .upload: return 4
         }
     }
 }
@@ -70,6 +85,34 @@ struct Stats: Codable {
     }
 }
 
+/// 即時折線圖的單一資料點（已經過降採樣，點數有上限）。
+struct LiveChartPoint: Identifiable {
+    var elapsed: Double
+    var rate: Double
+    var id: Double { elapsed }
+}
+
+/// 由 URLSessionTaskMetrics 拆解的連線建立時間（毫秒），為多次任務的平均。
+struct TaskTiming: Codable {
+    /// 納入統計的任務（transaction）數
+    var taskCount: Int
+    var dnsMs: Double?
+    var tcpMs: Double?
+    var tlsMs: Double?
+    /// 請求送出到收到回應第一個 byte（requestStart → responseStart）
+    var ttfbMs: Double?
+    var totalMs: Double?
+    /// 實際協商的傳輸協定顯示名（HTTP/2、HTTP/3…）
+    var negotiatedProtocol: String?
+}
+
+/// 各階段的連線建立時間拆解（閒置探針、單流下載、單流上傳）。
+struct PhaseTimings: Codable {
+    var idle: TaskTiming?
+    var singleDownload: TaskTiming?
+    var singleUpload: TaskTiming?
+}
+
 /// 測試當下的環境資訊（僅使用 iOS 公開 API；不含任何射頻參數）。
 struct EnvironmentInfo: Codable {
     var deviceModel: String
@@ -85,6 +128,8 @@ struct EnvironmentInfo: Codable {
     var serverColo: String?
     var serverCity: String?
     var serverCountry: String?
+    /// v2 新增：實際協商的傳輸協定（由 task metrics 取得）。Optional 以相容 v1 歷史紀錄。
+    var negotiatedProtocol: String? = nil
 }
 
 /// 一次完整（或中途取消）的測試報告。
@@ -114,6 +159,23 @@ struct TestReport: Codable, Identifiable {
     /// 測試期間熱狀態曾達 serious 以上
     var thermalWarning: Bool
     var samples: [Sample]
+
+    // MARK: - v2 新增欄位（全部 Optional，確保 v1 歷史紀錄 JSON 仍可解碼）
+
+    /// 單流下載（1 條連線）穩定段速率統計，單位 Mbps
+    var singleDownload: Stats? = nil
+    /// 單流上傳（1 條連線）穩定段速率統計，單位 Mbps
+    var singleUpload: Stats? = nil
+    /// 下載負載期間的抖動（v1 只有合併值 loadedJitterMs）
+    var loadedDownloadJitterMs: Double? = nil
+    /// 上傳負載期間的抖動
+    var loadedUploadJitterMs: Double? = nil
+    /// 下載負載期間的丟包估算（%），方法同 packetLossMethod
+    var packetLossDownloadPercent: Double? = nil
+    /// 上傳負載期間的丟包估算（%）
+    var packetLossUploadPercent: Double? = nil
+    /// 連線建立時間拆解（DNS／TCP／TLS／TTFB）
+    var timings: PhaseTimings? = nil
 
     var totalGB: Double { Double(totalBytes) / 1_000_000_000.0 }
 }

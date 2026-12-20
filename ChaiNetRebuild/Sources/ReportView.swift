@@ -41,6 +41,9 @@ struct ReportView: View {
                 downloadChartSection
                 uploadChartSection
                 latencyChartSection
+                if report.timings != nil {
+                    timingsSection
+                }
                 environmentSection
                 exportSection
             }
@@ -99,6 +102,11 @@ struct ReportView: View {
                     .font(.footnote)
                     .foregroundStyle(.orange)
             }
+            if let downLoss = report.packetLossDownloadPercent, let upLoss = report.packetLossUploadPercent {
+                Text("丟包率（估算）下載負載 \(String(format: "%.2f", downLoss))% · 上傳負載 \(String(format: "%.2f", upLoss))%")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
             Text("丟包率 \(String(format: "%.2f", report.packetLossPercent))% — \(report.packetLossMethod)")
                 .font(.footnote)
                 .foregroundStyle(.secondary)
@@ -118,17 +126,30 @@ struct ReportView: View {
     private var summarySection: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text("摘要").font(.title3.bold())
-            statRow("下載", report.download, unit: "Mbps")
-            statRow("上傳", report.upload, unit: "Mbps")
+            statRow("下載（多流）", report.download, unit: "Mbps")
+            statRow("上傳（多流）", report.upload, unit: "Mbps")
+            if let single = report.singleDownload, single.count > 0 {
+                statRow("下載（單流）", single, unit: "Mbps")
+            }
+            if let single = report.singleUpload, single.count > 0 {
+                statRow("上傳（單流）", single, unit: "Mbps")
+            }
             statRow("閒置延遲", report.idleLatency, unit: "ms")
             statRow("下載負載延遲", report.loadedDownloadLatency, unit: "ms")
             statRow("上傳負載延遲", report.loadedUploadLatency, unit: "ms")
             HStack {
                 Text("抖動")
                 Spacer()
-                Text(String(format: "閒置 %.1f ms · 負載 %.1f ms", report.idleJitterMs, report.loadedJitterMs))
-                    .foregroundStyle(.secondary)
-                    .font(.callout)
+                if let downJitter = report.loadedDownloadJitterMs, let upJitter = report.loadedUploadJitterMs {
+                    Text(String(format: "閒置 %.1f · 下載負載 %.1f · 上傳負載 %.1f ms",
+                                report.idleJitterMs, downJitter, upJitter))
+                        .foregroundStyle(.secondary)
+                        .font(.callout)
+                } else {
+                    Text(String(format: "閒置 %.1f ms · 負載 %.1f ms", report.idleJitterMs, report.loadedJitterMs))
+                        .foregroundStyle(.secondary)
+                        .font(.callout)
+                }
             }
             HStack {
                 Text("伺服器")
@@ -202,6 +223,46 @@ struct ReportView: View {
         }
     }
 
+    // MARK: - 連線建立時間（URLSessionTaskMetrics 拆解，單位 ms，多次任務平均）
+
+    @ViewBuilder
+    private var timingsSection: some View {
+        if let timings = report.timings {
+            VStack(alignment: .leading, spacing: 10) {
+                Text("連線建立時間").font(.title3.bold())
+                Text("由 URLSessionTaskMetrics 拆解：DNS 查詢／TCP 連線／TLS 握手／TTFB（請求送出至首 byte）")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                if let t = timings.idle { timingBlock("閒置探針", t) }
+                if let t = timings.singleDownload { timingBlock("單流下載", t) }
+                if let t = timings.singleUpload { timingBlock("單流上傳", t) }
+            }
+        }
+    }
+
+    private func timingBlock(_ title: String, _ timing: TaskTiming) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text("\(title)（\(timing.taskCount) 個任務平均）")
+                .font(.subheadline.bold())
+            HStack(spacing: 16) {
+                timingItem("DNS", timing.dnsMs)
+                timingItem("TCP", timing.tcpMs)
+                timingItem("TLS", timing.tlsMs)
+                timingItem("TTFB", timing.ttfbMs)
+            }
+            .font(.callout)
+        }
+    }
+
+    private func timingItem(_ label: String, _ value: Double?) -> some View {
+        VStack(alignment: .leading, spacing: 1) {
+            Text(value.map { String(format: "%.1f", $0) } ?? "—")
+            Text(label)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+    }
+
     private var environmentSection: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text("環境").font(.title3.bold())
@@ -211,6 +272,9 @@ struct ReportView: View {
             envRow("電信商", env.carrierName ?? "未知")
             envRow("無線技術", env.radioTechnology ?? "未知")
             envRow("連線類型", env.connectionType)
+            if let proto = env.negotiatedProtocol {
+                envRow("協商協定", proto)
+            }
             envRow("電量", env.batteryLevelPercent.map { "\($0)%" } ?? "未知")
             envRow("熱狀態", "\(env.thermalStart) → \(env.thermalEnd)（最高 \(env.thermalMax)）")
         }

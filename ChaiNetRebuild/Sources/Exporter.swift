@@ -23,6 +23,14 @@ struct ReportSummary: Codable {
     var uploadSaturated: Bool
     var thermalWarning: Bool
     var sampleCount: Int
+    // v2 新增（Optional，相容 v1 報告）
+    var singleDownload: Stats?
+    var singleUpload: Stats?
+    var loadedDownloadJitterMs: Double?
+    var loadedUploadJitterMs: Double?
+    var packetLossDownloadPercent: Double?
+    var packetLossUploadPercent: Double?
+    var timings: PhaseTimings?
 
     init(_ report: TestReport) {
         id = report.id
@@ -46,6 +54,13 @@ struct ReportSummary: Codable {
         uploadSaturated = report.uploadSaturated
         thermalWarning = report.thermalWarning
         sampleCount = report.samples.count
+        singleDownload = report.singleDownload
+        singleUpload = report.singleUpload
+        loadedDownloadJitterMs = report.loadedDownloadJitterMs
+        loadedUploadJitterMs = report.loadedUploadJitterMs
+        packetLossDownloadPercent = report.packetLossDownloadPercent
+        packetLossUploadPercent = report.packetLossUploadPercent
+        timings = report.timings
     }
 }
 
@@ -91,18 +106,37 @@ enum Exporter {
             add("\(prefix)_max", f(s.max))
             add("\(prefix)_count", String(s.count))
         }
+        func timing(_ prefix: String, _ t: TaskTiming?) {
+            guard let t else { return }
+            add("\(prefix)_task_count", String(t.taskCount))
+            add("\(prefix)_dns_ms", opt(t.dnsMs))
+            add("\(prefix)_tcp_ms", opt(t.tcpMs))
+            add("\(prefix)_tls_ms", opt(t.tlsMs))
+            add("\(prefix)_ttfb_ms", opt(t.ttfbMs))
+            add("\(prefix)_total_ms", opt(t.totalMs))
+            add("\(prefix)_protocol", t.negotiatedProtocol ?? "")
+        }
         add("start_time", iso.string(from: report.startTime))
         add("end_time", iso.string(from: report.endTime))
         add("completed", report.completed ? "true" : "false")
         stats("download_mbps", report.download)
         stats("upload_mbps", report.upload)
+        if let single = report.singleDownload { stats("single_download_mbps", single) }
+        if let single = report.singleUpload { stats("single_upload_mbps", single) }
         stats("idle_latency_ms", report.idleLatency)
         stats("loaded_download_latency_ms", report.loadedDownloadLatency)
         stats("loaded_upload_latency_ms", report.loadedUploadLatency)
         add("idle_jitter_ms", f(report.idleJitterMs))
         add("loaded_jitter_ms", f(report.loadedJitterMs))
+        if let v = report.loadedDownloadJitterMs { add("loaded_download_jitter_ms", f(v)) }
+        if let v = report.loadedUploadJitterMs { add("loaded_upload_jitter_ms", f(v)) }
         add("packet_loss_percent", f(report.packetLossPercent))
+        if let v = report.packetLossDownloadPercent { add("packet_loss_download_percent", f(v)) }
+        if let v = report.packetLossUploadPercent { add("packet_loss_upload_percent", f(v)) }
         add("packet_loss_method", report.packetLossMethod)
+        timing("timing_idle", report.timings?.idle)
+        timing("timing_single_download", report.timings?.singleDownload)
+        timing("timing_single_upload", report.timings?.singleUpload)
         add("total_bytes", String(report.totalBytes))
         add("total_gb", f(report.totalGB))
         add("duration_seconds", f(report.durationSeconds))
@@ -121,6 +155,7 @@ enum Exporter {
         add("server_colo", env.serverColo ?? "")
         add("server_city", env.serverCity ?? "")
         add("server_country", env.serverCountry ?? "")
+        add("negotiated_protocol", env.negotiatedProtocol ?? "")
         add("sample_count", String(report.samples.count))
 
         var lines = ["key,value"]
